@@ -7,6 +7,8 @@
 export const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'time', 'email', 'phone', 'choice', 'select', 'yesno', 'sign', 'photo'];
 
 const MAX_FIELDS = 200;
+const MAX_SECTIONS = 20;
+const SECTION_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const MAX_OPTIONS = 100;
 const MAX_OPTION_TEXT = 200;
 const MAX_LABEL = 200;
@@ -276,7 +278,7 @@ function fieldOptions(body, line) {
 export function parseForm(markdown) {
   const { keys, body, bodyStart } = splitFrontMatter(markdown);
   if (!isFormKeys(keys)) return null;
-  const result = { form: keys.form, title: keys.title || keys.form, submitTo: keys.submitTo || '', fields: [], error: '', body, bodyStart, autoFlow: keys.autoFlow === 'true', steps: [] };
+  const result = { form: keys.form, title: keys.title || keys.form, submitTo: keys.submitTo || '', fields: [], sections: [], workflow: keys.workflow || '', error: '', body, bodyStart, autoFlow: keys.autoFlow === 'true', steps: [] };
   const fail = message => { result.error = `This form template has a mistake: ${message}`; return result; };
   if (Object.hasOwn(keys, 'autoFlow') && keys.autoFlow !== 'true' && keys.autoFlow !== 'false') return fail('autoFlow is true or false.');
   if (!FORM_NAME.test(result.form)) return fail('form must be a short name of lowercase letters, digits and hyphens, such as leave-request.');
@@ -290,6 +292,12 @@ export function parseForm(markdown) {
       if (problem) return;
       const at = message => { problem = `line ${line + 1}: ${message}`; };
       const type = token.kind.toLowerCase();
+      if (type === 'section') {
+        // Sections (Metatrash 0.108.0): parts of the form that different people complete in turn.
+        const message = readSection(result, text, token, line, keys.quiz === 'true');
+        if (message) return at(message);
+        continue;
+      }
       if (!FIELD_TYPES.includes(type)) return at(`{{${type}}} is not a field type; use text, textarea, number, date, time, email, phone, choice, select, yesno, sign or photo.`);
       let attrs;
       try {
@@ -330,11 +338,15 @@ export function parseForm(markdown) {
         }
       }
       if (result.fields.length === MAX_FIELDS) return at(`a form can have at most ${MAX_FIELDS} fields.`);
+      field.section = result.sections.at(-1)?.id || '';
       result.fields.push(field);
     }
   });
   if (problem) return fail(problem);
   if (!result.fields.length) return fail('it has no fields; add one such as {{text name=full_name required}}.');
+  for (const section of result.sections) {
+    if (!result.fields.some(f => f.section === section.id)) return fail(`line ${section.line + 1}: section ${section.id} has no fields.`);
+  }
   const flow = readShowIf(result.fields, body);
   if (flow) return fail(flow);
   const photos = result.fields.reduce((n, f) => n + (f.type === 'photo' ? photoLimit(f) : 0), 0);
@@ -342,6 +354,48 @@ export function parseForm(markdown) {
   if (photos > MAX_FORM_PHOTOS) return fail(`a form can ask for at most ${MAX_FORM_PHOTOS} photos in all (the max of its photo fields added up).`);
   if (result.autoFlow) result.steps = formSteps(body, result.fields);
   return result;
+}
+
+/**
+ * Reads one {{section id=... title="..."}} line (Metatrash 0.108.0) into form.sections, or says
+ * what is wrong. The line holds only the token, and the first one comes before the first field,
+ * so every field is in a section. The server's form_sections.go reads the same syntax.
+ */
+function readSection(form, text, token, line, quiz) {
+  if (text.trim() !== text.slice(token.start, token.end).trim()) return 'a {{section}} token must be alone on its line.';
+  if (quiz) return "a quiz can't have sections.";
+  if (!form.sections.length && form.fields.length) return 'the first {{section}} line must come before the first field, so every field is in a section.';
+  let attrs;
+  try {
+    attrs = parseAttributes(token.attrs);
+  } catch (error) {
+    return `{{section}}: ${error.message}.`;
+  }
+  for (const key of Object.keys(attrs)) {
+    if (key !== 'id' && key !== 'title') return `{{section}} does not take ${key}; it takes id and title.`;
+  }
+  const section = { id: attrs.id || '', title: attrs.title || '', line };
+  if (!SECTION_ID.test(section.id)) return 'every section needs an id of lowercase letters, digits and hyphens starting with a letter, such as id=manager.';
+  if (form.sections.some(s => s.id === section.id)) return `two sections have the id ${section.id}.`;
+  if (runeLength(section.title) > MAX_TITLE || CONTROL.test(section.title)) return `a section's title is limited to ${MAX_TITLE} characters.`;
+  if (form.sections.length === MAX_SECTIONS) return `a form can have at most ${MAX_SECTIONS} sections.`;
+  form.sections.push(section);
+  return '';
+}
+
+/**
+ * The body lines fill mode leaves out for sections: every section line, and with only (a
+ * section id), every line of the other sections, so one person fills in just their part.
+ */
+export function sectionHidden(form, only = '') {
+  const hidden = new Set();
+  form.sections.forEach((section, index) => {
+    hidden.add(section.line);
+    if (!only || section.id === only) return;
+    const end = form.sections[index + 1]?.line ?? form.body.length;
+    for (let i = section.line; i < end; i += 1) hidden.add(i);
+  });
+  return hidden;
 }
 
 /**
@@ -701,6 +755,7 @@ export function fillMarkdown(form, hidden = new Set()) {
     fieldAt.set(`${field.line}:${field.name}`, index);
     for (let i = field.firstOption; i >= 0 && i <= field.lastOption; i += 1) optionLines.add(i);
   });
+  const sectionLine = new Set((form.sections || []).map(s => s.line));
   const hints = [];
   const out = [];
   let openHint = -1;
@@ -709,7 +764,7 @@ export function fillMarkdown(form, hidden = new Set()) {
       out.push(line);
       return;
     }
-    if (optionLines.has(index)) return;
+    if (optionLines.has(index) || sectionLine.has(index)) return;
     const pieces = [];
     for (const token of tokens) {
       let name = '';

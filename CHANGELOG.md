@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.0 — 2026-11-29
+
+- **Form sections** (Collumii workflows, Metatrash 0.108.0): a line holding only `{{section id=manager title="Manager approval"}}` starts a section, and every field belongs to the section it follows. `parseForm` gives `sections` (`{ id, title, line }`) and each field its `section`, and refuses what the server refuses: a section line with anything else on it, one after the first field, a repeated or badly formed id, a section without fields, more than 20, any in a quiz. Fill mode and `fillMarkdown` never show the section lines. `src/forms.js` (`readSection`, `sectionHidden`).
+- **Fill in one section**: `startFill({ template, section, earlier })` fills in `template` (the host's text, not the open document) showing only `section`'s questions; `earlier` holds the answers of the sections before it, which show-if questions may look at. Checks and the answers sent cover that section only. Slate Viewer uses it for a workflow step's task file. `src/slate.js`.
+- `test/form-sections-check.mjs` checks the parsing, the refusals and the one-section view; Claude ran it with `forms-flow-check`, which passed. `slate.js` must be built on the laptop (`npm run build`): the VM has only the Windows esbuild.
+
 ## 0.26.2 — 2026-11-23
 
 - **Diagrams fit at any page zoom**: a host that zooms the page with CSS `zoom` (Slate Viewer's Ctrl+wheel, Ctrl+= and Ctrl+− on the website set it on `<html>`) made Mermaid measure labels at the zoomed size, so at 90% every box was 10% too small and text was cut off, while the same page at 100% was fine. Mermaid's scratch element is now zoomed back to 1 while it measures (an adopted stylesheet, allowed under a strict CSP: `measureUnzoomed`), and diagrams are drawn again when the zoom on `<html>` or `<body>` changes (`watchPageZoom`; the cache is per theme and zoom). `src/slate.js`.

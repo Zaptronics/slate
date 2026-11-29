@@ -163,6 +163,8 @@ export interface SlateFormField {
   type: SlateFieldType;
   /** The answer's key. */
   name: string;
+  /** The section it is in, or '' in a form without sections. (0.27.0) */
+  section: string;
   /** The field's label, or its name with spaces. */
   label: string;
   required: boolean;
@@ -184,6 +186,10 @@ export interface SlateForm {
   submitTo: string;
   /** The template's first mistake, or ''. A form with one can't be filled in. */
   error: string;
+  /** The workflow file the front matter names (workflow:), or ''. (0.27.0) */
+  workflow: string;
+  /** The form's sections ({{section}} lines), in order; none for most forms. (0.27.0) */
+  sections: { id: string; title: string }[];
   fields: SlateFormField[];
 }
 
@@ -218,6 +224,14 @@ export interface SlateFillOptions {
    * fills it in. (0.22.0)
    */
   person?: { name?: string; email?: string };
+  /**
+   * A workflow step (0.27.0): fill in this template text instead of the open document, showing
+   * only `section`'s questions. Checks and the answers sent cover that section only.
+   */
+  template?: string;
+  section?: string;
+  /** The answers of the sections before it, which show-if questions may look at. */
+  earlier?: Record<string, unknown>;
 }
 
 export interface SlateModeChangeDetail {

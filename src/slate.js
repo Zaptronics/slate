@@ -4,7 +4,7 @@ import { colourCodeBlocks, languageForFile } from './code-languages.js';
 import { markWordChanges, planChanges } from './changes.js';
 import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, parseCard, sortRows } from './cards.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
-import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, showIfText } from './forms.js';
+import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText } from './forms.js';
 
 (() => {
   'use strict';
@@ -12,7 +12,7 @@ import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFo
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.26.2';
+  const APP_VERSION = '0.27.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -4653,9 +4653,15 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
   // fields and its <!-- comments --> shown as hints for the person filling it in. The answers
   // stay here; Send checks them and hands them to the host (slate:form-submit), which sends them.
   async function startFill(options = {}) {
-    const form = parseForm(selectedNote()?.content || '');
+    // A workflow step (Collumii 0.96.84): the host gives the template, the one section to fill in
+    // and the answers of the sections before it, which show-if questions may look at.
+    const template = typeof options.template === 'string' ? options.template : null;
+    const form = parseForm(template ?? (selectedNote()?.content || ''));
     if (!form) throw new Error('This document is not a form template: its front matter has no form key.');
     if (form.error) throw new Error(form.error);
+    const section = String(options.section || '');
+    if (section && !form.sections.some(s => s.id === section)) throw new Error(`This form has no section ${section}.`);
+    const earlier = options.earlier && typeof options.earlier === 'object' ? { ...options.earlier } : {};
     if (state.compare) finishCompare('fill');
     if (state.changes) hideChanges('fill');
     const inPreview = Boolean(options.inPreview);
@@ -4664,7 +4670,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     if (state.fill) endFill('restart', { notify: false });
     // person ({ name, email }) fills in the @name and @email defaults (Metatrash 0.95.19).
     const person = options.person && typeof options.person === 'object' ? { name: String(options.person.name || ''), email: String(options.person.email || '') } : {};
-    state.fill = { form, answers: {}, problems: new Map(), generation: 0, uid: uuid().slice(0, 8), busy: false, inPreview, readOnly, person, serverFills: new Set(), hiddenKey: '', pane: el.fillForm, statusEl: el.fillStatus, submitEl: el.fillSubmit };
+    state.fill = { form, answers: {}, problems: new Map(), generation: 0, uid: uuid().slice(0, 8), busy: false, inPreview, readOnly, person, serverFills: new Set(), hiddenKey: '', template, section, earlier, pane: el.fillForm, statusEl: el.fillStatus, submitEl: el.fillSubmit };
     setFillAnswers(options.answers);
     el.fillTitle.textContent = fillTitle(state.fill);
     el.fillSubmit.textContent = String(options.submitLabel || 'Send');
@@ -4708,11 +4714,14 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
   /** The fields asked now (show-if) and the body lines of those that are not. */
   function fillVisibility(fill) {
     // A field the server fills in counts as answered.
-    const answers = { ...fill.answers };
+    const answers = { ...fill.answers, ...(fill.earlier || {}) };
     for (const name of serverFilled(fill)) answers[name] = '@';
     const today = localToday();
-    const asked = askedFields(fill.form, answers, today);
+    let asked = askedFields(fill.form, answers, today);
+    // One section of a workflow: only its questions are asked; the others are not shown.
+    if (fill.section) asked = new Set([...asked].filter(name => fill.form.fields.find(f => f.name === name)?.section === fill.section));
     const hidden = hiddenLines(fill.form, asked);
+    if (fill.section) for (const line of sectionHidden(fill.form, fill.section)) hidden.add(line);
     // Auto flow holds back the steps after the first one not finished.
     const flow = flowHidden(fill.form, fill.answers, today, asked, { serverFills: serverFilled(fill) });
     for (const line of flow.hidden) hidden.add(line);
@@ -4728,6 +4737,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
   // The template changed while it was being filled in: draw the new one, keeping the answers.
   async function refreshFill() {
     const fill = state.fill;
+    // A workflow step fills in the template the host gave, not the document.
+    if (fill.template !== null && fill.template !== undefined) return;
     const form = parseForm(selectedNote()?.content || '');
     if (!form || form.error) {
       endFill('replaced');
@@ -5129,7 +5140,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     if (!fill) return [];
     const { shown } = fillVisibility(fill);
     // Auto flow: a step held back can't show its problems; the steps before it say what's missing.
-    const problems = checkAnswers(fill.form, fill.answers, localToday(), { serverFills: serverFilled(fill) }).filter(p => shown.has(p.name));
+    const problems = checkAnswers(fill.form, { ...fill.answers, ...(fill.earlier || {}) }, localToday(), { serverFills: serverFilled(fill) }).filter(p => shown.has(p.name));
     fill.problems = new Map(problems.map(p => [p.name, p.message]));
     showFillProblems({ focus: options.focus !== false }, fill);
     return problems;
@@ -5196,7 +5207,10 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       title: form.title,
       submitTo: form.submitTo,
       error: form.error,
-      fields: form.fields.map(f => ({ type: f.type, name: f.name, label: fieldLabel(f), required: f.required, multi: f.multi, options: [...f.options], default: f.default, showIf: f.showIf ? showIfText(f.showIf) : '' })),
+      // Sections and the workflow file a template names (0.27.0, Collumii workflows).
+      workflow: form.workflow || '',
+      sections: (form.sections || []).map(s => ({ id: s.id, title: s.title })),
+      fields: form.fields.map(f => ({ type: f.type, name: f.name, section: f.section || '', label: fieldLabel(f), required: f.required, multi: f.multi, options: [...f.options], default: f.default, showIf: f.showIf ? showIfText(f.showIf) : '' })),
     };
   }
 
