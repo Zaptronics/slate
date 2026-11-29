@@ -685,6 +685,17 @@
 .slate-editor-host .live-block.is-empty{ min-height: 1.15em; }
 .slate-editor-host .live-block.is-comment{ display: none; }
 .slate-editor-host .live-block.is-front-matter{ display: none; }
+/* Front matter's title as the page heading when the document has none (0.28.0). */
+.slate-editor-host .live-block.is-front-matter.has-title{ display: block; }
+.slate-editor-host .live-block.is-front-matter.has-title + .live-block > :first-child{ margin-top: 0; }
+/* Edit: front matter collapsed to one quiet line until the cursor goes into it (0.28.0). */
+.slate-editor-host .cm-slate-front-matter{ padding: 2px 0 4px; }
+.slate-editor-host .cm-slate-front-matter .front-matter-line{
+  display: inline-block; font-size: .82em; color: var(--text-muted); cursor: pointer;
+  padding: 1px 6px; border-radius: 4px; user-select: none;
+}
+.slate-editor-host .cm-slate-front-matter .front-matter-line:hover{ background: rgba(127,127,127,.12); }
+.slate-editor-host .cm-slate-front-matter .front-matter-title{ margin: .35em 0 0; }
 
 .slate-editor-host .live-block.is-active:not(.is-image-block):not(.is-video-block){
   min-height: 1.7em;

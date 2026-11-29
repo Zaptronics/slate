@@ -129,10 +129,11 @@ class BlockWidget extends WidgetType {
     this.options = options;
   }
   eq(other) {
-    return other.block.type === this.block.type && other.block.source === this.block.source && other.active === this.active;
+    return other.block.type === this.block.type && other.block.source === this.block.source && other.active === this.active && other.block.heading === this.block.heading;
   }
   get estimatedHeight() {
     if (this.block.type === 'table') return 34 * (this.block.toLine - this.block.fromLine) + 30;
+    if (this.block.type === 'frontmatter') return this.block.heading ? 72 : 26;
     return this.block.type === 'video' ? 420 : this.block.type === 'diagram' || this.block.type === 'embed' ? 320 : 260;
   }
   toDOM(view) {
@@ -168,6 +169,12 @@ class BlockWidget extends WidgetType {
         event.preventDefault();
         if (this.active) view.contentDOM.blur();
         else reveal(0);
+        return;
+      }
+      // Clicking front matter's "Properties" line opens it to edit (0.28.0).
+      if (this.block.type === 'frontmatter' && !this.active) {
+        event.preventDefault();
+        reveal(1);
         return;
       }
       // Clicking a diagram shows its source, like its ✎ button.
@@ -266,7 +273,7 @@ export function livePreview(options) {
       }
       if (!active) {
         decorations.push(Decoration.replace({ widget: new BlockWidget(block, false, options), block: true }).range(block.from, block.to));
-      } else if (block.type !== 'table') {
+      } else if (block.type !== 'table' && block.type !== 'frontmatter') {
         decorations.push(Decoration.widget({ widget: new BlockWidget(block, true, options), block: true, side: 1 }).range(block.to));
       }
     }

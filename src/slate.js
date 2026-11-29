@@ -4,7 +4,7 @@ import { colourCodeBlocks, languageForFile } from './code-languages.js';
 import { markWordChanges, planChanges } from './changes.js';
 import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, parseCard, sortRows } from './cards.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
-import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText } from './forms.js';
+import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText, splitFrontMatter } from './forms.js';
 
 (() => {
   'use strict';
@@ -700,6 +700,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     });
 
     el.previewPane.replaceChildren(fragment);
+    showFrontMatterTitle(el.previewPane, content);
     hydrateDiagrams(el.previewPane);
     hydrateCode(el.previewPane);
     hydrateEmbeds(el.previewPane);
@@ -856,6 +857,37 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
   // starts with ---, and only at the top of the document.
   function isFrontMatterBlock(source) {
     return /^---[ \t]*\n[\s\S]*\n(?:---|\.\.\.)[ \t]*$/.test(source);
+  }
+
+  /**
+   * The heading front matter gives a document (0.28.0): its title, else its subject, when the
+   * document has no top-level (# ) heading of its own; '' otherwise. Display only: nothing is
+   * written into the file.
+   */
+  function frontMatterHeading(markdown) {
+    const { keys, body } = splitFrontMatter(markdown);
+    if (!keys) return '';
+    const title = String(keys.title ?? '').trim() || String(keys.subject ?? '').trim();
+    if (!title) return '';
+    let fence = null;
+    for (const line of body) {
+      if (fence) {
+        if (closesFence(line, fence)) fence = null;
+        continue;
+      }
+      fence = openFence(line);
+      if (!fence && /^#[ \t]+\S/.test(line)) return '';
+    }
+    return title;
+  }
+
+  /** Preview: the front matter's title as the page's heading (see frontMatterHeading). */
+  function showFrontMatterTitle(pane, markdown) {
+    const block = pane.querySelector(':scope > .live-block.is-front-matter');
+    const title = block ? frontMatterHeading(markdown) : '';
+    if (!block || !title) return;
+    block.classList.add('has-title');
+    block.innerHTML = `<h1 class="front-matter-title">${escapeHtml(title)}</h1>`;
   }
 
   /** The text without its HTML comments (an unclosed one runs to the end). */
@@ -1761,7 +1793,16 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     const lines = markdown.split('\n');
     const blocks = [];
     let inFence = null;
-    for (let index = 0; index < lines.length; index += 1) {
+    let start = 0;
+    // Front matter (0.28.0): one quiet "Properties" line until the cursor goes into it.
+    if (lines[0]?.trimEnd() === '---') {
+      const end = lines.findIndex((line, i) => i > 0 && (line.trimEnd() === '---' || line.trimEnd() === '...'));
+      if (end > 0) {
+        blocks.push({ type: 'frontmatter', fromLine: 0, toLine: end, source: lines.slice(0, end + 1).join('\n'), heading: frontMatterHeading(markdown) });
+        start = end + 1;
+      }
+    }
+    for (let index = start; index < lines.length; index += 1) {
       const line = lines[index];
       const fence = inFence ? null : openFence(line);
       if (fence && cardLanguage(fence.info)) {
@@ -1817,7 +1858,23 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     const element = document.createElement('div');
     element.className = 'live-block is-rendered';
     element.dataset.source = block.source;
-    if (block.type === 'table') {
+    if (block.type === 'frontmatter') {
+      element.classList.add('cm-slate-front-matter');
+      const { keys } = splitFrontMatter(block.source);
+      const count = keys ? Object.keys(keys).length : 0;
+      const line = document.createElement('div');
+      line.className = 'front-matter-line';
+      line.title = 'Click to show and edit the front matter';
+      line.textContent = `Properties ▸${count ? ` ${count} ${count === 1 ? 'setting' : 'settings'}` : ''}`;
+      element.appendChild(line);
+      if (block.heading) {
+        const heading = document.createElement('h1');
+        heading.className = 'front-matter-title';
+        heading.textContent = block.heading;
+        element.appendChild(heading);
+      }
+      return element;
+    } else if (block.type === 'table') {
       element.classList.add('cm-slate-table', 'markdown-body');
       element.innerHTML = renderMarkdown(block.source);
     } else if (block.type === 'diagram') {
@@ -3471,6 +3528,15 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     let frontMatterEnd = -1;
     if (lines[0]?.trimEnd() === '---') {
       frontMatterEnd = lines.findIndex((line, i) => i > 0 && (line.trimEnd() === '---' || line.trimEnd() === '...'));
+    }
+
+    // Its title (or subject) is the document's heading when it has no # heading (0.28.0).
+    const titled = frontMatterEnd > 0 ? frontMatterHeading(markdown) : '';
+    if (titled) {
+      const node = { id: 'slate-heading-1', level: 1, lineIndex: 0, source: titled, title: titled, directTotal: 0, directChecked: 0, total: 0, checked: 0, children: [] };
+      roots.push(node);
+      stack.push(node);
+      flat.push(node);
     }
 
     lines.forEach((line, lineIndex) => {

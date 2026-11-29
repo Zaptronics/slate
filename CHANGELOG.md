@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.0 — 2026-11-30
+
+- **Front matter's title as the page heading** (Dave, small bugs batch item 16): when a Markdown file starts with front matter holding `title:` (else `subject:`) and has no `# ` heading of its own, Preview shows that value as the page's top heading and Document Nav lists it, with the document's sections under it. Display only: nothing is written into the file. `frontMatterHeading`, `showFrontMatterTitle`, `parseDocumentOutline` in `src/slate.js`; `slate.css`.
+- **Front matter collapsed in Edit**: the block shows as one quiet line, "Properties ▸ 3 settings" (with the title heading under it when it has one), and opens to its YAML when clicked or when the cursor goes into it; it closes again when the cursor leaves. Source is unchanged. A `frontmatter` block in `detectLiveBlocks` / `renderLiveWidget` (`src/slate.js`) and `src/live-preview.js`.
+- `test/front-matter-check.mjs` (new) checks the heading in Preview and Nav, the subject fallback, a document's own heading winning, and the collapsed line opening on click with the file unchanged. Claude ran it and every other check in `test/` on Linux; all passed. `slate.js` is built on the laptop (`npm run build`).
+
 ## 0.27.0 — 2026-11-29
 
 - **Form sections** (Collumii workflows, Metatrash 0.108.0): a line holding only `{{section id=manager title="Manager approval"}}` starts a section, and every field belongs to the section it follows. `parseForm` gives `sections` (`{ id, title, line }`) and each field its `section`, and refuses what the server refuses: a section line with anything else on it, one after the first field, a repeated or badly formed id, a section without fields, more than 20, any in a quiz. Fill mode and `fillMarkdown` never show the section lines. `src/forms.js` (`readSection`, `sectionHidden`).
