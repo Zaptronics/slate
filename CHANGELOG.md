@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.1 — 2026-12-01
+
+- **Slate reports the right version**: 0.28.0 shipped with `APP_VERSION` still `'0.27.0'` in `src/slate.js`, so `slate.js` (and the Company 0.96.88 check script) named the old version. It now says 0.28.1. No other change. From now on the Company release helper refuses a Slate release whose `APP_VERSION` doesn't match `package.json`.
+
 ## 0.28.0 — 2026-11-30
 
 - **Front matter's title as the page heading** (Dave, small bugs batch item 16): when a Markdown file starts with front matter holding `title:` (else `subject:`) and has no `# ` heading of its own, Preview shows that value as the page's top heading and Document Nav lists it, with the document's sections under it. Display only: nothing is written into the file. `frontMatterHeading`, `showFrontMatterTitle`, `parseDocumentOutline` in `src/slate.js`; `slate.css`.
