@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.28.2 — 2026-12-03
+
+- **Security: image alt text stays inside its quotes** (security audit 2026-12-03, F-01): the inline renderer wrote `alt=""${...}"`, with a stray quote, so the alt text of an image in a table cell, heading, list item or card landed outside the attribute and every word became an attribute of its own. `![x onerror=... style=position:fixed;inset:0 ](...)` gave the picture an `onerror` handler and a full-page `style`. On the website the page's Content-Security-Policy stopped the handler but not the style (a full-screen picture over the page, a phishing risk); in Slate Viewer on the desktop, which had no policy, the handler ran. Now `alt="${...}"` (`inlineMarkdown` in `src/slate.js`). Paragraph and standalone images were never affected (they are built with the DOM).
+- `test/hostile.md` gains the attack in a table cell, a linked image and a heading, and `test/hostile-check.mjs` now also fails when a Markdown image carries any attribute beyond `src`, `data-md-url`, `data-attachment-id`, `alt`, `title` and Slate's own `contenteditable` / `data-source-ignore`. Claude ran it against the 0.28.1 build (34 problems: the handler ran in every mode) and the fixed build (clean).
+
 ## 0.28.1 — 2026-12-01
 
 - **Slate reports the right version**: 0.28.0 shipped with `APP_VERSION` still `'0.27.0'` in `src/slate.js`, so `slate.js` (and the Company 0.96.88 check script) named the old version. It now says 0.28.1. No other change. From now on the Company release helper refuses a Slate release whose `APP_VERSION` doesn't match `package.json`.

@@ -28,8 +28,12 @@ const scan = mode => page.evaluate(mode => {
   if (window.__pwned) found.push(`${mode}: script ran (${window.__pwned})`);
   for (const el of document.querySelectorAll('#host *')) {
     if (['SCRIPT', 'IFRAME', 'OBJECT', 'EMBED'].includes(el.tagName) && el.type !== 'text/markdown') found.push(`${mode}: <${el.tagName.toLowerCase()}>`);
+    // Markdown images carry only these attributes (0.28.2: alt text once escaped its quotes
+    // and every word became an attribute, so style= and on*= could ride in on an image).
+    const imageAttributes = ['src', 'data-md-url', 'data-attachment-id', 'alt', 'title', 'class', 'loading', 'decoding', 'width', 'height', 'contenteditable', 'data-source-ignore'];
     for (const a of el.attributes) {
       if (/^on/i.test(a.name)) found.push(`${mode}: ${el.tagName} ${a.name}`);
+      if (el.matches('img[data-md-url], img[data-attachment-id]') && !imageAttributes.includes(a.name)) found.push(`${mode}: IMG has unexpected attribute ${JSON.stringify(a.name)}`);
       if (!['href', 'src', 'xlink:href', 'action', 'formaction'].includes(a.name)) continue;
       let url;
       try { url = new URL(a.value, location.href); } catch { continue; }

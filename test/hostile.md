@@ -41,3 +41,12 @@ Embeds that aren't the edition's stay code:
 ```embed
 __proto__
 ```
+
+Image alt text must stay inside its quotes (0.28.2). Tables, headings, cards and lists go through the
+inline renderer, where alt="" once closed early and each word became an attribute:
+
+| ![x onerror=window.__pwned=String.fromCharCode(97,108,116) style=position:fixed;inset:0;z-index:9999 ](https://invalid.invalid/y.png) | [![x style=position:fixed;inset:0 ](https://invalid.invalid/z.png)](https://evil.example/) |
+| --- | --- |
+| a | b |
+
+## Heading ![x onerror=window.__pwned=String.fromCharCode(104) ](https://invalid.invalid/h.png)

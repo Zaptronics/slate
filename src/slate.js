@@ -12,7 +12,7 @@ import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFo
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.28.1';
+  const APP_VERSION = '0.28.2';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -3213,7 +3213,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       const safe = safeUrl(url, true);
       if (!safe) return tokenise(tokens, `<span class="broken-attachment">Blocked image</span>`);
       const titleAttr = title ? ` title="${escapeAttribute(decodeHtmlEntities(title))}"` : '';
-      return tokenise(tokens, `<img src="${escapeAttribute(displayUrl(safe, 'image'))}" data-md-url="${escapeAttribute(safe)}" alt=""${escapeAttribute(decodeHtmlEntities(alt))}"${titleAttr}>`);
+      return tokenise(tokens, `<img src="${escapeAttribute(displayUrl(safe, 'image'))}" data-md-url="${escapeAttribute(safe)}" alt="${escapeAttribute(decodeHtmlEntities(alt))}"${titleAttr}>`);
     });
 
     value = value.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+[&quot;]*([^&]*?)[&quot;]*)?\)/g, (_, label, rawUrl, title) => {
