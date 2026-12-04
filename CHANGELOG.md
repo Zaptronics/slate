@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.29.1 — 2026-12-05
+
+- **MIT License**: Slate is now under the MIT License, in `LICENSE` at the root (Dave, 2026-12-04). No code change; `APP_VERSION` and the built `slate.js` say 0.29.1. See docs/release-0.29.1.md.
+
 ## 0.29.0 — 2026-12-04
 
 - **SQL cards**: a dashboard card can read with `sql:` instead of `source:`, one SELECT on one line over the space's data sources (Metatrash 0.112.0 `execute_sql`): `show: bar` and `sql: SELECT type, sum(hours) FROM service_jobs GROUP BY type`. It works for count, list, table, pie, bar and line cards. A chart takes the first column as its label and the second as its number, a count shows the first value of a one-row answer (else the number of rows), and a table or list shows the rows with their column names (`columns` still picks some). `source` and `sql` can't both be given, and `where`, `group`, `measure`, `sort` and `limit` belong in the SELECT. The host runs it: `SlateCardQuery` gains `sql` and `source` becomes optional (`slate-editor.d.ts`). Slate Viewer 0.63.0 sends it to the website as a read-only query; the desktop app says SQL cards show on the website. `src/cards.js` (`parseCard`, new `sqlCardResult`), `src/slate.js` (`loadCard`).
