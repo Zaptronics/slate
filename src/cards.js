@@ -10,13 +10,19 @@
 //   group: type
 //   ```
 //
+// A card may read SQL instead (Slate 0.29.0, Metatrash 0.112.0): `sql:` holds one SELECT over the
+// space's data sources, on one line, in place of source, where, group, measure, sort and columns.
+// The host runs it (execute_sql) and answers with rows; a chart takes its first column as the label
+// and its second as the number, a count the first value.
+//
 // This file reads a card and its show-if conditions; slate.js draws it with data from the host
 // (Slate Viewer asks Metatrash), which owns where sources are and who may read them.
 
 export const CARD_SHOWS = ['count', 'list', 'table', 'pie', 'bar', 'line', 'markdown', 'form'];
 export const CARD_SIZES = ['normal', 'wide', 'full'];
 export const QUERY_SHOWS = new Set(['count', 'list', 'table', 'pie', 'bar', 'line']);
-const KEYS = new Set(['title', 'size', 'show', 'source', 'where', 'group', 'measure', 'sort', 'limit', 'columns', 'show-if']);
+const KEYS = new Set(['title', 'size', 'show', 'source', 'sql', 'where', 'group', 'measure', 'sort', 'limit', 'columns', 'show-if']);
+const MAX_SQL = 8000;
 const MAX_TITLE = 120;
 
 /** The card in a fence's lines: { title, size, show, query, showIf, body } or { error }. */
@@ -33,7 +39,7 @@ export function parseCard(lines) {
     const match = line.match(/^\s*([A-Za-z][A-Za-z-]*)\s*:\s*(.*?)\s*$/);
     if (!match) return { error: `Line ${index + 1} should be key: value, such as show: pie.` };
     const key = match[1].toLowerCase();
-    if (!KEYS.has(key)) return { error: `${match[1]} is not a card key; use title, size, show, source, where, group, measure, sort, limit, columns or show-if.` };
+    if (!KEYS.has(key)) return { error: `${match[1]} is not a card key; use title, size, show, source, sql, where, group, measure, sort, limit, columns or show-if.` };
     if (Object.hasOwn(card.keys, key)) return { error: `${key} is given twice.` };
     card.keys[key] = match[2];
   }
@@ -44,7 +50,16 @@ export function parseCard(lines) {
   card.show = (keys.show || (card.body !== null ? 'markdown' : '')).toLowerCase();
   if (!CARD_SHOWS.includes(card.show)) return { error: `show is ${CARD_SHOWS.slice(0, -1).join(', ')} or form.` };
   card.source = keys.source || '';
-  if (QUERY_SHOWS.has(card.show)) {
+  if (keys.sql !== undefined) {
+    if (!QUERY_SHOWS.has(card.show)) return { error: `sql is for ${[...QUERY_SHOWS].join(', ')} cards.` };
+    if (card.source) return { error: 'A card has source or sql, not both.' };
+    const extra = ['where', 'group', 'measure', 'sort', 'limit'].find(key => keys[key]);
+    if (extra) return { error: `${extra} is for a source; with sql, put it in the SELECT.` };
+    const sql = keys.sql.trim();
+    if (!sql) return { error: 'sql is missing its SELECT.' };
+    if (sql.length > MAX_SQL) return { error: `sql is at most ${MAX_SQL} characters.` };
+    card.query = { sql };
+  } else if (QUERY_SHOWS.has(card.show)) {
     if (!card.source) return { error: 'source is missing: a folder such as jobs/, or a .csv file.' };
     const query = { source: card.source };
     for (const key of ['where', 'group', 'measure', 'sort', 'columns']) if (keys[key]) query[key] = keys[key];
@@ -146,6 +161,27 @@ export function cardColumns(card, result) {
   const given = String(card.keys.columns || '').split(',').map(c => c.trim()).filter(Boolean);
   if (given.length) return given;
   return (result.fields || []).filter(f => f !== 'file');
+}
+
+/**
+ * A sql card's result as the card draws it: a chart's groups from the rows (first column the label,
+ * second the number), a count's value from the first row's first column; tables and lists keep rows.
+ */
+export function sqlCardResult(card, result) {
+  const fields = result.fields || [];
+  const rows = result.rows || [];
+  const out = { ...result, groups: [] };
+  if (card.show === 'count') {
+    const first = rows.length === 1 && fields.length ? Number(rows[0].values[fields[0]]) : NaN;
+    out.value = Number.isFinite(first) ? first : rows.length;
+  } else if (['pie', 'bar', 'line'].includes(card.show)) {
+    if (fields.length < 2) throw new Error(`A ${card.show} chart from sql needs two columns: the label, then the number.`);
+    out.groups = rows.map(row => {
+      const value = Number(row.values[fields[1]]);
+      return { group: String(row.values[fields[0]] ?? ''), count: value, value: Number.isFinite(value) ? value : 0 };
+    });
+  }
+  return out;
 }
 
 /** Sorts rows by a column for a table header click; numbers, dates and times by value. */

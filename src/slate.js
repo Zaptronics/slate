@@ -2,7 +2,7 @@ import * as edition from './edition.js';
 import { createSourceEditor } from './source-editor.js';
 import { colourCodeBlocks, languageForFile } from './code-languages.js';
 import { markWordChanges, planChanges } from './changes.js';
-import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, parseCard, sortRows } from './cards.js';
+import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, parseCard, sortRows, sqlCardResult } from './cards.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
 import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText, splitFrontMatter } from './forms.js';
 
@@ -12,7 +12,7 @@ import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFo
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.28.2';
+  const APP_VERSION = '0.29.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -2053,7 +2053,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     const stale = () => !element.isConnected || element.dataset.cardGeneration !== generation;
     try {
       if (QUERY_SHOWS.has(card.show)) {
-        const result = await host.query({ ...card.query, today: cardContext()['@today'] });
+        let result = await host.query({ ...card.query, today: cardContext()['@today'] });
+        if (card.query.sql) result = sqlCardResult(card, result);
         if (stale()) return;
         element.dataset.cardCount = String(result.count ?? 0);
         element.dataset.cardLoaded = String(Date.now());

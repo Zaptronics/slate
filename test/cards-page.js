@@ -11,6 +11,11 @@
     person: { name: 'pat', email: 'pat@example.com' },
     async query(q) {
       window.queries.push(q);
+      if (q.sql) {
+        if (/fail/i.test(q.sql)) throw new Error('SQL: no such table');
+        const fields = ['type', 'hours'];
+        return { kind: 'rows', count: 2, value: 2, measure: 'count', fields, rows: [{ values: { type: 'Repair', hours: '5' } }, { values: { type: 'Service', hours: '1.5' } }] };
+      }
       if (q.source === 'sales.csv') {
         return { count: 3, value: 600, measure: 'sum amount', fields: ['month', 'amount'], groups: [{ group: '2026-09', count: 1, value: 100 }, { group: '2026-10', count: 1, value: 200 }, { group: '2026-11', count: 1, value: 300 }] };
       }

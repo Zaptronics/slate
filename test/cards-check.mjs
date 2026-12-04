@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { conditionsHold, cardContext, parseCard, parseConditions } from '../src/cards.js';
+import { conditionsHold, cardContext, parseCard, parseConditions, sqlCardResult } from '../src/cards.js';
 
 // Parsing first.
 assert.equal(parseCard(['show: pie', 'source: jobs/']).error, 'A pie chart needs group: the field to split by.');
@@ -16,6 +16,19 @@ assert.match(parseCard(['shape: round']).error, /not a card key/);
 assert.match(parseCard(['show: count', 'source: a/', 'source: b/']).error, /twice/);
 assert.equal(parseCard(['title: Hi', '---', 'Body *text*']).show, 'markdown');
 assert.equal(parseCard(['show: line', 'source: s.csv', 'group: month']).query.sort, 'group');
+assert.deepEqual(parseCard(['show: bar', 'sql: SELECT type, sum(hours) FROM jobs GROUP BY 1']).query, { sql: 'SELECT type, sum(hours) FROM jobs GROUP BY 1' });
+assert.match(parseCard(['show: bar', 'sql: SELECT 1', 'source: jobs/']).error, /not both/);
+assert.match(parseCard(['show: bar', 'sql: SELECT 1', 'group: type']).error, /put it in the SELECT/);
+assert.match(parseCard(['show: markdown', 'sql: SELECT 1']).error, /sql is for/);
+assert.match(parseCard(['show: table', 'sql:']).error, /missing/);
+{
+  const rows = [{ values: { t: 'A', n: '2' } }, { values: { t: 'B', n: '3.5' } }];
+  assert.deepEqual(sqlCardResult({ show: 'pie' }, { fields: ['t', 'n'], rows }).groups.map(g => [g.group, g.value]), [['A', 2], ['B', 3.5]]);
+  assert.equal(sqlCardResult({ show: 'count' }, { fields: ['n'], rows: [{ values: { n: '42' } }] }).value, 42);
+  assert.equal(sqlCardResult({ show: 'count' }, { fields: ['t', 'n'], rows }).value, 2);
+  assert.throws(() => sqlCardResult({ show: 'bar' }, { fields: ['t'], rows }), /two columns/);
+  assert.equal(sqlCardResult({ show: 'table' }, { fields: ['t', 'n'], rows }).groups.length, 0);
+}
 assert.match(parseConditions('@time >= ').error, /compares with nothing/);
 assert.match(parseConditions('@colour=red').error, /not something a card knows/);
 const ctx = { ...cardContext(new Date(2026, 10, 18, 17, 5), 'pat'), '@count': 3, '@done': false };
@@ -59,6 +72,9 @@ const markdown = [
   '```card', 'title: Lunch', 'show: form', 'source: lunch.md', '```', '',
   '```card', 'title: Lock up', 'show: form', 'source: lock-up.md', 'show-if: !@done', '```', '',
   '```card', 'show: pie', 'source: jobs/', '```', '',
+  '```card', 'title: Hours by type', 'show: bar', 'sql: SELECT type, sum(hours) AS hours FROM service_jobs GROUP BY type', '```', '',
+  '```card', 'title: Hours table', 'show: table', 'sql: SELECT type, sum(hours) AS hours FROM service_jobs GROUP BY type', '```', '',
+  '```card', 'title: Broken SQL', 'show: table', 'sql: SELECT * FROM fail', '```', '',
   'After the cards.', '',
 ].join('\n');
 
@@ -77,7 +93,7 @@ try {
   await page.goto(`${base}/page.html`);
   await page.waitForFunction(() => window.ready === true);
   await page.evaluate(async markdown => { await window.editor.setMarkdown(markdown); }, markdown);
-  await page.waitForFunction(() => document.querySelectorAll('#previewPane canvas').length === 3, null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelectorAll('#previewPane canvas').length === 4, null, { timeout: 10000 });
   await page.waitForTimeout(300);
   const seen = await page.evaluate(() => {
     const pane = document.querySelector('#previewPane');
@@ -94,6 +110,9 @@ try {
       widths: ['Open jobs', 'By type', 'My jobs'].map(t => Math.round(card(t).getBoundingClientRect().width)),
       tops: ['Open jobs', 'By type'].map(t => Math.round(card(t).getBoundingClientRect().top)),
       queries: window.queries.length,
+      sqlTable: [...card('Hours table').querySelectorAll('tbody tr')].map(tr => tr.textContent),
+      sqlError: card('Broken SQL').querySelector('.slate-card-message.is-error')?.textContent,
+      sqlQuery: window.queries.find(q => q.sql)?.sql,
     };
   });
   assert.equal(seen.open, '3');
@@ -104,6 +123,9 @@ try {
   assert.equal(seen.lunch, 'Acknowledge');
   assert.equal(seen.lockFields, 1);
   assert.match(seen.bad, /needs group/);
+  assert.deepEqual(seen.sqlTable, ['Repair5', 'Service1.5']);
+  assert.match(seen.sqlError, /no such table/);
+  assert.equal(seen.sqlQuery, 'SELECT type, sum(hours) AS hours FROM service_jobs GROUP BY type');
   assert.equal(seen.tops[0], seen.tops[1], 'cards share a row');
   assert.ok(seen.widths[1] > seen.widths[0] * 1.5, `wide is wider ${seen.widths}`);
   assert.ok(seen.widths[2] > seen.widths[1], 'full is widest');

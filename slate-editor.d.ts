@@ -62,7 +62,10 @@ export interface SlateMountOptions {
 
 /** What a dashboard card asks the host for (0.24.0). */
 export interface SlateCardQuery {
-  source: string;
+  /** A folder or .csv file; absent on a sql card. */
+  source?: string;
+  /** A sql card's one SELECT (Slate 0.29.0): the host runs it (Metatrash execute_sql) and answers with rows. */
+  sql?: string;
   where?: string;
   group?: string;
   measure?: string;

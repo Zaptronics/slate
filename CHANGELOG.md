@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.29.0 — 2026-12-04
+
+- **SQL cards**: a dashboard card can read with `sql:` instead of `source:`, one SELECT on one line over the space's data sources (Metatrash 0.112.0 `execute_sql`): `show: bar` and `sql: SELECT type, sum(hours) FROM service_jobs GROUP BY type`. It works for count, list, table, pie, bar and line cards. A chart takes the first column as its label and the second as its number, a count shows the first value of a one-row answer (else the number of rows), and a table or list shows the rows with their column names (`columns` still picks some). `source` and `sql` can't both be given, and `where`, `group`, `measure`, `sort` and `limit` belong in the SELECT. The host runs it: `SlateCardQuery` gains `sql` and `source` becomes optional (`slate-editor.d.ts`). Slate Viewer 0.63.0 sends it to the website as a read-only query; the desktop app says SQL cards show on the website. `src/cards.js` (`parseCard`, new `sqlCardResult`), `src/slate.js` (`loadCard`).
+- `test/cards-check.mjs` checks parsing, `sqlCardResult`, a bar chart and a table from SQL, and a failing query's message. Claude ran it with `hostile-check`, `embeds-check`, `forms-flow-check`, `blockquotes-check` and `code-blocks-check`; all passed. See docs/release-0.29.0.md.
+
 ## 0.28.2 — 2026-12-03
 
 - **Security: image alt text stays inside its quotes** (security audit 2026-12-03, F-01): the inline renderer wrote `alt=""${...}"`, with a stray quote, so the alt text of an image in a table cell, heading, list item or card landed outside the attribute and every word became an attribute of its own. `![x onerror=... style=position:fixed;inset:0 ](...)` gave the picture an `onerror` handler and a full-page `style`. On the website the page's Content-Security-Policy stopped the handler but not the style (a full-screen picture over the page, a phishing risk); in Slate Viewer on the desktop, which had no policy, the handler ran. Now `alt="${...}"` (`inlineMarkdown` in `src/slate.js`). Paragraph and standalone images were never affected (they are built with the DOM).
