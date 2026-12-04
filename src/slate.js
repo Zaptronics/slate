@@ -2,7 +2,7 @@ import * as edition from './edition.js';
 import { createSourceEditor } from './source-editor.js';
 import { colourCodeBlocks, languageForFile } from './code-languages.js';
 import { markWordChanges, planChanges } from './changes.js';
-import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, parseCard, sortRows, sqlCardResult } from './cards.js';
+import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, gridPage, gridValues, parseCard, sortRows, sqlCardResult } from './cards.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
 import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText, splitFrontMatter } from './forms.js';
 
@@ -12,7 +12,7 @@ import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFo
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.29.1';
+  const APP_VERSION = '0.30.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -2060,6 +2060,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
         element.dataset.cardLoaded = String(Date.now());
         if (!applyCardCondition(element)) return;
         await drawQueryCard(element, card, result);
+      } else if (card.show === 'grid') {
+        await loadGridCard(element, card, host, stale);
       } else if (card.show === 'markdown') {
         let text = card.body ?? '';
         if (card.source) text = (await host.read(card.source)).text;
@@ -2283,6 +2285,197 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     });
     fill(rows);
     return table;
+  }
+
+  // A grid card (Slate 0.30.0): a table to browse a page at a time, with sorting, a search box and
+  // filters. Its view (page, sort, search, filters) lives on the element, so a refresh keeps it. A
+  // sql grid asks the host for each page (page in the query; Metatrash does it with SQL); a source
+  // grid gets its rows once per refresh and pages them here.
+  const gridViews = new WeakMap();
+
+  function gridView(element, card) {
+    let view = gridViews.get(element);
+    if (!view) {
+      view = { offset: 0, sort: '', desc: false, search: '', filters: {}, choices: {}, rows: null, built: false };
+      for (const c of card.grid.filters) view.filters[c] = '';
+      gridViews.set(element, view);
+    }
+    return view;
+  }
+
+  async function gridData(card, host, view) {
+    const size = card.grid.pageSize;
+    if (card.query.sql) {
+      const page = { size, offset: view.offset, sort: view.sort, desc: view.desc, search: view.search, columns: card.grid.search, filters: Object.fromEntries(Object.entries(view.filters).filter(([, v]) => v !== '')) };
+      const result = await host.query({ ...card.query, today: cardContext()['@today'], page });
+      for (const c of card.grid.filters) {
+        if (view.choices[c]) continue;
+        const values = await host.query({ ...card.query, today: cardContext()['@today'], page: { values: c } });
+        view.choices[c] = (values.rows || []).map(r => String(Object.values(r.values)[0] ?? '')).filter(v => v !== '');
+      }
+      return { fields: result.fields || [], rows: result.rows || [], total: Number(result.total ?? (result.rows || []).length), more: '' };
+    }
+    if (!view.rows || view.stale) {
+      const result = await host.query({ ...card.query, today: cardContext()['@today'] });
+      view.rows = result.rows || [];
+      view.fields = cardColumns(card, result);
+      view.truncated = Boolean(result.truncated);
+      view.stale = false;
+      for (const c of card.grid.filters) view.choices[c] = gridValues(view.rows, c);
+    }
+    const page = gridPage(view.rows, { search: view.search, searchColumns: card.grid.search, filters: view.filters, sort: view.sort, desc: view.desc, offset: view.offset, size });
+    return { fields: view.fields, rows: page.rows, total: page.total, more: view.truncated ? `Only the first ${view.rows.length} rows; use sql: for all of them.` : '' };
+  }
+
+  async function loadGridCard(element, card, host, stale) {
+    const view = gridView(element, card);
+    view.stale = true;
+    await drawGrid(element, card, host, stale);
+  }
+
+  async function drawGrid(element, card, host, stale = () => !element.isConnected) {
+    const view = gridView(element, card);
+    const body = cardBody(element);
+    if (!body) return;
+    const data = await gridData(card, host, view);
+    if (stale()) return;
+    // A page past the end (rows removed, a new filter) goes back to the first.
+    if (!data.rows.length && view.offset > 0) {
+      view.offset = 0;
+      return drawGrid(element, card, host, stale);
+    }
+    element.dataset.cardCount = String(data.total);
+    element.dataset.cardLoaded = String(Date.now());
+    if (!applyCardCondition(element)) return;
+    const redraw = () => {
+      drawGrid(element, card, host).catch(error => showCardMessage(element, error?.message || String(error), 'error'));
+    };
+    let tools = body.querySelector(':scope > .slate-grid-tools');
+    if (!tools && (card.grid.search.length || card.grid.filters.length)) {
+      tools = document.createElement('div');
+      tools.className = 'slate-grid-tools';
+      if (card.grid.search.length) {
+        const search = document.createElement('input');
+        search.type = 'search';
+        search.className = 'slate-grid-search';
+        search.placeholder = 'Search';
+        search.setAttribute('aria-label', `Search ${card.grid.search.join(', ')}`);
+        let timer = null;
+        search.addEventListener('input', () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            view.search = search.value;
+            view.offset = 0;
+            redraw();
+          }, 300);
+        });
+        tools.append(search);
+      }
+      for (const column of card.grid.filters) {
+        const select = document.createElement('select');
+        select.className = 'slate-grid-filter';
+        select.dataset.column = column;
+        select.setAttribute('aria-label', `Filter by ${column}`);
+        select.addEventListener('change', () => {
+          view.filters[column] = select.value;
+          view.offset = 0;
+          redraw();
+        });
+        tools.append(select);
+      }
+    }
+    // Filter choices, kept as chosen.
+    for (const select of tools?.querySelectorAll('.slate-grid-filter') ?? []) {
+      const column = select.dataset.column;
+      const options = [['', `${column}: any`], ...(view.choices[column] || []).map(v => [v, v])];
+      if (select.options.length !== options.length) {
+        select.replaceChildren(...options.map(([value, label]) => {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = label;
+          return option;
+        }));
+      }
+      select.value = view.filters[column] || '';
+    }
+    const parts = tools ? [tools] : [];
+    if (!data.rows.length) {
+      const message = document.createElement('div');
+      message.className = 'slate-card-message';
+      message.textContent = view.search || Object.values(view.filters).some(Boolean) ? 'Nothing matches.' : 'Nothing to show.';
+      parts.push(message);
+    } else {
+      parts.push(gridTable(card, data, view, redraw));
+    }
+    const size = card.grid.pageSize;
+    if (data.total > size || view.offset > 0) {
+      const pager = document.createElement('div');
+      pager.className = 'slate-grid-pager';
+      const first = data.rows.length ? view.offset + 1 : 0;
+      const status = document.createElement('span');
+      status.textContent = `${formatNumber(first)} to ${formatNumber(view.offset + data.rows.length)} of ${formatNumber(data.total)}`;
+      const button = (label, offset, disabled) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'slate-grid-page';
+        b.textContent = label;
+        b.disabled = disabled;
+        b.addEventListener('click', () => {
+          view.offset = offset;
+          redraw();
+        });
+        return b;
+      };
+      const last = Math.max(0, Math.floor((data.total - 1) / size) * size);
+      pager.append(
+        button('First', 0, view.offset === 0),
+        button('Previous', Math.max(0, view.offset - size), view.offset === 0),
+        status,
+        button('Next', view.offset + size, view.offset + size >= data.total),
+        button('Last', last, view.offset >= last),
+      );
+      parts.push(pager);
+    }
+    if (data.more) parts.push(cardNote(data.more));
+    // The search box stays the same element, so typing in it keeps its focus.
+    body.replaceChildren(...parts);
+  }
+
+  function gridTable(card, data, view, redraw) {
+    const table = document.createElement('table');
+    table.className = 'slate-card-table slate-grid-table';
+    const head = table.createTHead().insertRow();
+    for (const column of data.fields) {
+      const th = document.createElement('th');
+      if (view.sort === column) th.setAttribute('aria-sort', view.desc ? 'descending' : 'ascending');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'slate-card-sort';
+      button.textContent = column;
+      button.addEventListener('click', () => {
+        view.desc = view.sort === column ? !view.desc : false;
+        view.sort = column;
+        view.offset = 0;
+        redraw();
+      });
+      th.append(button);
+      head.append(th);
+    }
+    const tbody = table.createTBody();
+    for (const row of data.rows) {
+      const tr = tbody.insertRow();
+      data.fields.forEach((column, i) => {
+        const cell = tr.insertCell();
+        const text = row.values[column] ?? '';
+        if (i === 0 && row.file && !row.line) cell.append(cardFileLink(text || row.values.name || row.file, row.file));
+        else cell.textContent = text;
+        if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(String(text).trim())) cell.className = 'is-number';
+      });
+    }
+    const frame = document.createElement('div');
+    frame.className = 'slate-grid-frame';
+    frame.append(table);
+    return frame;
   }
 
   // A form card: a file with fields is a form, sent as from its own page; one without is a notice

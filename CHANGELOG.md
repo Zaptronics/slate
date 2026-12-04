@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.30.0 — 2026-12-05
+
+- **Grid cards**: `show: grid` is a table to browse, from a `source:` or `sql:`, with pages (`page-size`, 25 by default, at most 200), sorting by any column header, a search box (`search:` names the columns it looks in) and a choice of values per `filters:` column. A `sql:` grid asks the host for one page at a time (`SlateCardQuery.page`: size, offset, sort, desc, search, columns, filters; or `values` for a filter's choices) and shows the `total` it answers, so Metatrash 0.114.0 pages, sorts and filters large tables with SQL. A `source:` grid gets up to 500 rows once and pages them in the browser (`gridPage`, `gridValues` in `src/cards.js`), so it also works without SQL. The view (page, sort, search, filters) survives the card's refresh. First column of a folder's rows links to the file, as in a table. `search`, `filters` and `page-size` are refused on other cards; `group` and `measure` on a grid. New `slate.css` rules (`.slate-grid-*`), `slate-editor.d.ts` (`SlateCardPage`, `total`).
+- `test/cards-check.mjs` checks the grid's parsing, `gridPage` and `gridValues`, a 60-row sql grid (pages, Last, sorting both ways, a filter, search, nothing matching, the page the host was asked for) and a source grid (pages, filter, file link). Claude ran it with `hostile-check`, `embeds-check`, `forms-flow-check`, `blockquotes-check` and `code-blocks-check`; all passed. See docs/release-0.30.0.md.
+
 ## 0.29.1 — 2026-12-05
 
 - **MIT License**: Slate is now under the MIT License, in `LICENSE` at the root (Dave, 2026-12-04). No code change; `APP_VERSION` and the built `slate.js` say 0.29.1. See docs/release-0.29.1.md.

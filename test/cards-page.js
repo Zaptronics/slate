@@ -11,6 +11,19 @@
     person: { name: 'pat', email: 'pat@example.com' },
     async query(q) {
       window.queries.push(q);
+      if (q.sql && q.page) {
+        // A sql grid: 60 visits, paged, searched, filtered and sorted as Metatrash would.
+        const all = Array.from({ length: 60 }, (_, i) => ({ values: { day: `2026-10-${String(i % 30 + 1).padStart(2, '0')}`, people: String(i + 1), place: i % 3 ? 'North' : 'South' } }));
+        if (q.page.values) {
+          const vs = [...new Set(all.map(r => r.values[q.page.values]))].sort();
+          return { kind: 'rows', count: vs.length, value: vs.length, measure: 'count', fields: ['value'], rows: vs.map(v => ({ values: { value: v } })) };
+        }
+        let rows = all.filter(r => (!q.page.search || (q.page.columns || []).some(c => r.values[c].toLowerCase().includes(q.page.search.toLowerCase())))
+          && Object.entries(q.page.filters || {}).every(([c, v]) => r.values[c] === v));
+        if (q.page.sort) rows = [...rows].sort((a, b) => (Number(a.values[q.page.sort]) - Number(b.values[q.page.sort])) * (q.page.desc ? -1 : 1));
+        const page = rows.slice(q.page.offset || 0, (q.page.offset || 0) + q.page.size);
+        return { kind: 'rows', count: page.length, value: page.length, measure: 'count', fields: ['day', 'people', 'place'], rows: page, total: rows.length };
+      }
       if (q.sql) {
         if (/fail/i.test(q.sql)) throw new Error('SQL: no such table');
         const fields = ['type', 'hours'];

@@ -74,6 +74,24 @@ export interface SlateCardQuery {
   columns?: string;
   /** The viewer's date, YYYY-MM-DD, for `today` in where. */
   today: string;
+  /**
+   * A sql grid's page (Slate 0.30.0, Metatrash 0.114.0): the host answers with that page's rows and
+   * `total`. With `values`, the host answers instead with the column's different values, one per row.
+   */
+  page?: SlateCardPage;
+}
+
+export interface SlateCardPage {
+  size?: number;
+  offset?: number;
+  sort?: string;
+  desc?: boolean;
+  search?: string;
+  /** The columns `search` looks in. */
+  columns?: string[];
+  /** Column → the value its rows must have. */
+  filters?: Record<string, string>;
+  values?: string;
 }
 
 export interface SlateCardQueryResult {
@@ -85,6 +103,8 @@ export interface SlateCardQueryResult {
   value: number;
   measure: string;
   truncated?: boolean;
+  /** A page's rows before paging (a sql grid). */
+  total?: number;
 }
 
 export interface SlateNoticeStatus {

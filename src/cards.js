@@ -15,13 +15,21 @@
 // The host runs it (execute_sql) and answers with rows; a chart takes its first column as the label
 // and its second as the number, a count the first value.
 //
+// A grid (Slate 0.30.0, Metatrash 0.114.0) is a table to browse: `show: grid` with a source or sql,
+// and `page-size`, `search` (columns the search box looks in) and `filters` (columns with a choice of
+// values). A sql grid asks the host for one page at a time, so Metatrash pages, sorts and filters
+// with SQL; a source grid gets its rows once and pages them here.
+//
 // This file reads a card and its show-if conditions; slate.js draws it with data from the host
 // (Slate Viewer asks Metatrash), which owns where sources are and who may read them.
 
-export const CARD_SHOWS = ['count', 'list', 'table', 'pie', 'bar', 'line', 'markdown', 'form'];
+export const CARD_SHOWS = ['count', 'list', 'table', 'grid', 'pie', 'bar', 'line', 'markdown', 'form'];
 export const CARD_SIZES = ['normal', 'wide', 'full'];
 export const QUERY_SHOWS = new Set(['count', 'list', 'table', 'pie', 'bar', 'line']);
-const KEYS = new Set(['title', 'size', 'show', 'source', 'sql', 'where', 'group', 'measure', 'sort', 'limit', 'columns', 'show-if']);
+const KEYS = new Set(['title', 'size', 'show', 'source', 'sql', 'where', 'group', 'measure', 'sort', 'limit', 'columns', 'show-if', 'page-size', 'search', 'filters']);
+const GRID_KEYS = ['page-size', 'search', 'filters'];
+export const GRID_PAGE = 25;
+export const GRID_MAX_PAGE = 200;
 const MAX_SQL = 8000;
 const MAX_TITLE = 120;
 
@@ -39,7 +47,7 @@ export function parseCard(lines) {
     const match = line.match(/^\s*([A-Za-z][A-Za-z-]*)\s*:\s*(.*?)\s*$/);
     if (!match) return { error: `Line ${index + 1} should be key: value, such as show: pie.` };
     const key = match[1].toLowerCase();
-    if (!KEYS.has(key)) return { error: `${match[1]} is not a card key; use title, size, show, source, sql, where, group, measure, sort, limit, columns or show-if.` };
+    if (!KEYS.has(key)) return { error: `${match[1]} is not a card key; use title, size, show, source, sql, where, group, measure, sort, limit, columns, show-if, or page-size, search and filters on a grid.` };
     if (Object.hasOwn(card.keys, key)) return { error: `${key} is given twice.` };
     card.keys[key] = match[2];
   }
@@ -50,8 +58,15 @@ export function parseCard(lines) {
   card.show = (keys.show || (card.body !== null ? 'markdown' : '')).toLowerCase();
   if (!CARD_SHOWS.includes(card.show)) return { error: `show is ${CARD_SHOWS.slice(0, -1).join(', ')} or form.` };
   card.source = keys.source || '';
+  const gridKey = GRID_KEYS.find(key => keys[key] !== undefined);
+  if (gridKey && card.show !== 'grid') return { error: `${gridKey} is for a grid (show: grid).` };
+  if (card.show === 'grid') {
+    const grid = parseGrid(keys);
+    if (grid.error) return grid;
+    card.grid = grid;
+  }
   if (keys.sql !== undefined) {
-    if (!QUERY_SHOWS.has(card.show)) return { error: `sql is for ${[...QUERY_SHOWS].join(', ')} cards.` };
+    if (!QUERY_SHOWS.has(card.show) && card.show !== 'grid') return { error: `sql is for ${[...QUERY_SHOWS].join(', ')} and grid cards.` };
     if (card.source) return { error: 'A card has source or sql, not both.' };
     const extra = ['where', 'group', 'measure', 'sort', 'limit'].find(key => keys[key]);
     if (extra) return { error: `${extra} is for a source; with sql, put it in the SELECT.` };
@@ -59,8 +74,9 @@ export function parseCard(lines) {
     if (!sql) return { error: 'sql is missing its SELECT.' };
     if (sql.length > MAX_SQL) return { error: `sql is at most ${MAX_SQL} characters.` };
     card.query = { sql };
-  } else if (QUERY_SHOWS.has(card.show)) {
+  } else if (QUERY_SHOWS.has(card.show) || card.show === 'grid') {
     if (!card.source) return { error: 'source is missing: a folder such as jobs/, or a .csv file.' };
+    if (card.show === 'grid' && (keys.group || keys.measure)) return { error: 'A grid shows rows: group and measure are for charts and counts.' };
     const query = { source: card.source };
     for (const key of ['where', 'group', 'measure', 'sort', 'columns']) if (keys[key]) query[key] = keys[key];
     if (keys.limit) {
@@ -71,6 +87,8 @@ export function parseCard(lines) {
     if (['pie', 'bar', 'line'].includes(card.show) && !query.group) return { error: `A ${card.show} chart needs group: the field to split by.` };
     // A line runs along its groups in order (months, dates), not largest first.
     if (card.show === 'line' && !query.sort) query.sort = 'group';
+    // A source grid pages its rows here: it asks for as many as a query gives.
+    if (card.show === 'grid' && !query.limit) query.limit = 500;
     card.query = query;
   } else if (card.show === 'form') {
     if (!/\.md$/i.test(card.source)) return { error: 'A form card names a .md file as its source.' };
@@ -83,6 +101,48 @@ export function parseCard(lines) {
     card.showIf = parsed.conditions;
   }
   return card;
+}
+
+function names(text) {
+  return String(text || '').split(',').map(c => c.trim()).filter(Boolean);
+}
+
+/** A grid's own keys: { pageSize, search, filters } or { error }. */
+function parseGrid(keys) {
+  let pageSize = GRID_PAGE;
+  if (keys['page-size'] !== undefined) {
+    pageSize = Number(keys['page-size']);
+    if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > GRID_MAX_PAGE) return { error: `page-size is a whole number from 1 to ${GRID_MAX_PAGE}.` };
+  }
+  const search = names(keys.search);
+  const filters = names(keys.filters);
+  if (search.length > 20 || filters.length > 20) return { error: 'A grid searches and filters at most 20 columns.' };
+  return { pageSize, search, filters };
+}
+
+/**
+ * One page of a source grid's rows, searched (ignoring case, in the search columns), filtered (each
+ * filter column equal to its value), sorted (sortRows) and counted: { rows, total }.
+ */
+export function gridPage(rows, view) {
+  const text = String(view.search || '').trim().toLowerCase();
+  let kept = rows.filter(row => {
+    if (text && !(view.searchColumns || []).some(c => String(row.values[c] ?? '').toLowerCase().includes(text))) return false;
+    return Object.entries(view.filters || {}).every(([c, v]) => v === '' || String(row.values[c] ?? '') === v);
+  });
+  if (view.sort) kept = sortRows(kept, view.sort, view.desc);
+  const offset = Math.max(0, view.offset || 0);
+  return { rows: kept.slice(offset, offset + view.size), total: kept.length };
+}
+
+/** The different values of a column, for a filter's choices (at most 200, in order). */
+export function gridValues(rows, column) {
+  const seen = new Set();
+  for (const row of rows) {
+    const value = String(row.values[column] ?? '');
+    if (value !== '') seen.add(value);
+  }
+  return [...seen].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).slice(0, 200);
 }
 
 const CONDITION = /^\s*(!?)\s*(@?[A-Za-z][A-Za-z0-9_]{0,63})\s*(?:(!=|>=|<=|=|>|<)\s*([\s\S]*?))?\s*$/;

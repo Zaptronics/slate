@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { conditionsHold, cardContext, parseCard, parseConditions, sqlCardResult } from '../src/cards.js';
+import { conditionsHold, cardContext, gridPage, gridValues, parseCard, parseConditions, sqlCardResult } from '../src/cards.js';
 
 // Parsing first.
 assert.equal(parseCard(['show: pie', 'source: jobs/']).error, 'A pie chart needs group: the field to split by.');
@@ -28,6 +28,21 @@ assert.match(parseCard(['show: table', 'sql:']).error, /missing/);
   assert.equal(sqlCardResult({ show: 'count' }, { fields: ['t', 'n'], rows }).value, 2);
   assert.throws(() => sqlCardResult({ show: 'bar' }, { fields: ['t'], rows }), /two columns/);
   assert.equal(sqlCardResult({ show: 'table' }, { fields: ['t', 'n'], rows }).groups.length, 0);
+}
+// Grids (0.30.0).
+assert.deepEqual(parseCard(['show: grid', 'sql: SELECT * FROM visits', 'page-size: 10', 'search: day, place', 'filters: place']).grid, { pageSize: 10, search: ['day', 'place'], filters: ['place'] });
+assert.equal(parseCard(['show: grid', 'source: jobs/']).query.limit, 500);
+assert.equal(parseCard(['show: grid', 'source: jobs/']).grid.pageSize, 25);
+assert.match(parseCard(['show: grid', 'source: jobs/', 'page-size: 500']).error, /page-size/);
+assert.match(parseCard(['show: table', 'source: jobs/', 'filters: type']).error, /for a grid/);
+assert.match(parseCard(['show: grid', 'source: jobs/', 'group: type']).error, /grid shows rows/);
+assert.match(parseCard(['show: grid']).error, /source is missing/);
+{
+  const rows = [{ values: { a: 'Bob', n: '3' } }, { values: { a: 'alice', n: '10' } }, { values: { a: 'Carl', n: '2' } }];
+  assert.deepEqual(gridPage(rows, { search: 'L', searchColumns: ['a'], sort: 'n', desc: true, size: 1, offset: 0 }), { rows: [rows[1]], total: 2 });
+  assert.deepEqual(gridPage(rows, { filters: { a: 'Bob' }, size: 5 }).rows, [rows[0]]);
+  assert.deepEqual(gridPage(rows, { size: 2, offset: 2 }), { rows: [rows[2]], total: 3 });
+  assert.deepEqual(gridValues(rows, 'n'), ['2', '3', '10']);
 }
 assert.match(parseConditions('@time >= ').error, /compares with nothing/);
 assert.match(parseConditions('@colour=red').error, /not something a card knows/);
@@ -75,6 +90,8 @@ const markdown = [
   '```card', 'title: Hours by type', 'show: bar', 'sql: SELECT type, sum(hours) AS hours FROM service_jobs GROUP BY type', '```', '',
   '```card', 'title: Hours table', 'show: table', 'sql: SELECT type, sum(hours) AS hours FROM service_jobs GROUP BY type', '```', '',
   '```card', 'title: Broken SQL', 'show: table', 'sql: SELECT * FROM fail', '```', '',
+  '```card', 'title: Visits grid', 'size: full', 'show: grid', 'sql: SELECT day, people, place FROM visits', 'page-size: 25', 'search: day', 'filters: place', '```', '',
+  '```card', 'title: Jobs grid', 'show: grid', 'source: jobs/', 'columns: title, type, hours', 'page-size: 2', 'search: title', 'filters: type', '```', '',
   'After the cards.', '',
 ].join('\n');
 
@@ -129,6 +146,38 @@ try {
   assert.equal(seen.tops[0], seen.tops[1], 'cards share a row');
   assert.ok(seen.widths[1] > seen.widths[0] * 1.5, `wide is wider ${seen.widths}`);
   assert.ok(seen.widths[2] > seen.widths[1], 'full is widest');
+
+  // The sql grid: pages of 25 from Metatrash, sorting, search and a filter.
+  const vg = page.locator('.slate-card[aria-label="Visits grid"]');
+  await vg.locator('.slate-grid-pager').waitFor();
+  assert.equal(await vg.locator('tbody tr').count(), 25);
+  assert.match(await vg.locator('.slate-grid-pager span').textContent(), /^1 to 25 of 60$/);
+  assert.deepEqual(await vg.locator('.slate-grid-filter option').allTextContents(), ['place: any', 'North', 'South']);
+  await vg.locator('.slate-grid-page', { hasText: 'Last' }).click();
+  await page.waitForFunction(() => /51 to 60 of 60/.test(document.querySelector('.slate-card[aria-label="Visits grid"] .slate-grid-pager span').textContent));
+  await vg.locator('.slate-card-sort', { hasText: 'people' }).click();
+  await page.waitForFunction(() => /^1 to 25/.test(document.querySelector('.slate-card[aria-label="Visits grid"] .slate-grid-pager span').textContent));
+  await vg.locator('.slate-card-sort', { hasText: 'people' }).click();
+  await page.waitForFunction(() => document.querySelector('.slate-card[aria-label="Visits grid"] tbody td:nth-child(2)')?.textContent === '60');
+  assert.equal(await vg.locator('th[aria-sort="descending"]').count(), 1);
+  await vg.locator('.slate-grid-filter').selectOption('South');
+  await page.waitForFunction(() => document.querySelectorAll('.slate-card[aria-label="Visits grid"] tbody tr').length === 20);
+  assert.equal(await vg.locator('.slate-grid-pager').count(), 0, 'one page needs no pager');
+  await vg.locator('.slate-grid-search').fill('2026-10-01');
+  await page.waitForFunction(() => document.querySelectorAll('.slate-card[aria-label="Visits grid"] tbody tr').length === 2);
+  const lastPage = await page.evaluate(() => window.queries.filter(q => q.page && !q.page.values).at(-1).page);
+  assert.deepEqual(lastPage, { size: 25, offset: 0, sort: 'people', desc: true, search: '2026-10-01', columns: ['day'], filters: { place: 'South' } });
+  await vg.locator('.slate-grid-search').fill('nobody');
+  await page.waitForFunction(() => document.querySelector('.slate-card[aria-label="Visits grid"] .slate-card-message')?.textContent === 'Nothing matches.');
+
+  // The source grid pages its rows itself.
+  const jg = page.locator('.slate-card[aria-label="Jobs grid"]');
+  assert.deepEqual(await jg.locator('tbody tr').allTextContents(), ['Fix pumpRepair3', 'PaintRepair2']);
+  await jg.locator('.slate-grid-page', { hasText: 'Next' }).click();
+  await page.waitForFunction(() => document.querySelector('.slate-card[aria-label="Jobs grid"] .slate-grid-pager span')?.textContent === '3 to 3 of 3');
+  await jg.locator('.slate-grid-filter').selectOption('Service');
+  await page.waitForFunction(() => document.querySelectorAll('.slate-card[aria-label="Jobs grid"] tbody tr').length === 1);
+  assert.equal(await jg.locator('.slate-card-link').textContent(), 'Service boiler');
 
   // Sorting a table by a header.
   await page.locator('.slate-card[aria-label="My jobs"] .slate-card-sort', { hasText: 'hours' }).click();
