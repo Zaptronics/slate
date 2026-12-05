@@ -208,6 +208,25 @@ try {
   await page.evaluate(async () => { await window.editor.setWorkspaceMode('edit'); });
   await page.waitForTimeout(600);
   assert.ok(await page.locator('.cm-content .slate-card[aria-label="Open jobs"] .slate-card-number').count() === 1, 'edit: count card drawn');
+  // Neighbouring cards are one group in Edit, side by side as in Preview (0.31.0).
+  assert.equal(await page.locator('.cm-content .cm-slate-cards').count(), 1, 'edit: one group of cards');
+  const sideBySide = await page.evaluate(() => {
+    const cells = [...document.querySelectorAll('.cm-content .cm-slate-cards > .live-block')];
+    const open = cells.find(c => c.querySelector('.slate-card[aria-label="Open jobs"]')).getBoundingClientRect();
+    const tops = cells.map(c => c.getBoundingClientRect()).filter(r => r.height > 0).map(r => Math.round(r.top));
+    return { cells: cells.length, row: tops.some((top, i) => tops.indexOf(top) !== i), narrower: open.width < document.querySelector('.cm-content').clientWidth * 0.75 };
+  });
+  assert.ok(sideBySide.cells >= 15 && sideBySide.row && sideBySide.narrower, `edit: cards side by side ${JSON.stringify(sideBySide)}`);
+  // A card's ✎ opens the text at that card.
+  await page.locator('.cm-content .slate-card[aria-label="Bars"] .card-source-toggle').dispatchEvent('mousedown', { button: 0 });
+  await page.waitForTimeout(300);
+  const cursorLine = await page.evaluate(() => {
+    // The text from the cursor on: the Bars card's fence and title.
+    const [at] = window.editor.getSourceSelection();
+    return window.editor.getMarkdown().slice(at).split('\n').slice(0, 2);
+  });
+  assert.deepEqual(cursorLine, ['', 'title: Bars'], 'edit: the card ✎ puts the cursor at the end of its fence');
+  assert.ok(await page.locator('.cm-content .cm-slate-block-source').count() > 0, 'edit: the group shows its text');
 
   // Without a host a card says where its data shows.
   await page.evaluate(async () => { window.editor.setCardHost(null); await window.editor.setWorkspaceMode('preview'); });

@@ -12,7 +12,7 @@ import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFo
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.30.0';
+  const APP_VERSION = '0.31.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -1851,7 +1851,31 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       if (parseStandaloneVideo(line)) blocks.push({ type: 'video', fromLine: index, toLine: index, source: line });
       else if (parseStandaloneImage(line)) blocks.push({ type: 'image', fromLine: index, toLine: index, source: line });
     }
-    return blocks;
+    return groupCards(blocks, lines);
+  }
+
+  // Cards next to each other (only blank lines between them) are drawn as one block in Edit, so they
+  // sit side by side as in Preview (0.31.0); before, each card was its own row. A card's ✎ opens the
+  // group's text at that card's first line (lineOffset).
+  function groupCards(blocks, lines) {
+    const out = [];
+    for (const block of blocks) {
+      const last = out[out.length - 1];
+      const between = last ? lines.slice(last.toLine + 1, block.fromLine) : null;
+      if (block.type === 'card' && last && (last.type === 'card' || last.type === 'cards') && between.every(line => !line.trim())) {
+        const group = last.type === 'cards' ? last : {
+          type: 'cards', fromLine: last.fromLine, toLine: last.toLine, source: last.source,
+          cards: [{ lineOffset: 0, source: last.source }],
+        };
+        group.cards.push({ lineOffset: block.fromLine - group.fromLine, source: block.source });
+        group.toLine = block.toLine;
+        group.source = lines.slice(group.fromLine, group.toLine + 1).join('\n');
+        out[out.length - 1] = group;
+        continue;
+      }
+      out.push(block);
+    }
+    return out;
   }
 
   function renderLiveWidget(block) {
@@ -1896,6 +1920,23 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       toggle.title = 'Edit the card';
       toggle.setAttribute('aria-label', toggle.title);
       element.querySelector('.slate-card')?.prepend(toggle);
+      hydrateCards(element);
+    } else if (block.type === 'cards') {
+      element.classList.add('cm-slate-cards');
+      for (const card of block.cards) {
+        const cell = document.createElement('div');
+        cell.className = 'live-block is-rendered cm-slate-card';
+        cell.innerHTML = renderMarkdown(card.source);
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'media-source-toggle card-source-toggle';
+        toggle.title = 'Edit the card';
+        toggle.setAttribute('aria-label', toggle.title);
+        toggle.dataset.lineOffset = String(card.lineOffset);
+        cell.dataset.lineOffset = String(card.lineOffset);
+        cell.querySelector('.slate-card')?.prepend(toggle);
+        element.appendChild(cell);
+      }
       hydrateCards(element);
     } else if (block.type === 'embed') {
       element.classList.add('cm-slate-embed');

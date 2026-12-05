@@ -134,6 +134,7 @@ class BlockWidget extends WidgetType {
   get estimatedHeight() {
     if (this.block.type === 'table') return 34 * (this.block.toLine - this.block.fromLine) + 30;
     if (this.block.type === 'frontmatter') return this.block.heading ? 72 : 26;
+    if (this.block.type === 'cards') return 260 * Math.ceil(this.block.cards.length / 3);
     return this.block.type === 'video' ? 420 : this.block.type === 'diagram' || this.block.type === 'embed' ? 320 : 260;
   }
   toDOM(view) {
@@ -168,7 +169,16 @@ class BlockWidget extends WidgetType {
       if (toggle) {
         event.preventDefault();
         if (this.active) view.contentDOM.blur();
-        else reveal(0);
+        else reveal(Number(toggle.dataset.lineOffset ?? 0));
+        return;
+      }
+      // Cards side by side (0.31.0): clicking one opens the text at that card.
+      if (this.block.type === 'cards' && !this.active) {
+        const cell = event.target.closest('[data-line-offset]');
+        if (cell && !event.target.closest('a, button, input, select, textarea')) {
+          event.preventDefault();
+          reveal(Number(cell.dataset.lineOffset));
+        }
         return;
       }
       // Clicking front matter's "Properties" line opens it to edit (0.28.0).

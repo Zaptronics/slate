@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.0 - Cards side by side in Edit (2026-12-05)
+
+- **Cards side by side in Edit** (Dave's small bugs item 23d): ```card blocks next to each other (only blank lines between them) are drawn as one block in Edit, laid out like Preview: side by side, `size: wide` taking two places and `size: full` a whole row. Before, each card was its own row in Edit, so a dashboard looked different in each view. A card's ✎ (or a click on the card) opens the group's text with the cursor at that card. `src/slate.js` (`groupCards`, a `cards` block in `renderLiveWidget`), `src/live-preview.js` (the ✎ and click go to the card's line), `slate.css` (`.cm-slate-cards`).
+- `test/cards-check.mjs` checks the group in Edit (one group, cards sharing a row, narrower than the page) and that a card's ✎ puts the cursor at that card. Claude ran it with `hostile-check`, `embeds-check`, `forms-flow-check`, `form-sections-check`, `blockquotes-check`, `code-blocks-check`, `front-matter-check` and `reveal-hold-check`; all passed. See docs/release-0.31.0.md.
+
 ## 0.30.0 — 2026-12-05
 
 - **Grid cards**: `show: grid` is a table to browse, from a `source:` or `sql:`, with pages (`page-size`, 25 by default, at most 200), sorting by any column header, a search box (`search:` names the columns it looks in) and a choice of values per `filters:` column. A `sql:` grid asks the host for one page at a time (`SlateCardQuery.page`: size, offset, sort, desc, search, columns, filters; or `values` for a filter's choices) and shows the `total` it answers, so Metatrash 0.114.0 pages, sorts and filters large tables with SQL. A `source:` grid gets up to 500 rows once and pages them in the browser (`gridPage`, `gridValues` in `src/cards.js`), so it also works without SQL. The view (page, sort, search, filters) survives the card's refresh. First column of a folder's rows links to the file, as in a table. `search`, `filters` and `page-size` are refused on other cards; `group` and `measure` on a grid. New `slate.css` rules (`.slate-grid-*`), `slate-editor.d.ts` (`SlateCardPage`, `total`).

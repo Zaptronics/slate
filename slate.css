@@ -1508,6 +1508,12 @@
 .slate-editor-host .slate-card-form .live-block{ margin: 0; }
 .slate-editor-host .slate-card:hover .media-source-toggle{ opacity: 1; }
 .slate-editor-host .cm-slate-card{ cursor: pointer; margin: 6px 0; }
+/* Cards next to each other in Edit sit side by side, as in Preview (0.31.0). */
+.slate-editor-host .cm-slate-cards{ display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 16px; }
+.slate-editor-host .cm-slate-cards > .live-block{ flex: 1 1 260px; min-width: 0; margin: 8px 0; }
+.slate-editor-host .cm-slate-cards > .live-block:has(> .slate-card[data-size="wide"]){ flex: 2 1 540px; }
+.slate-editor-host .cm-slate-cards > .live-block:has(> .slate-card[data-size="full"]){ flex: 1 1 100%; }
+.slate-editor-host .cm-slate-cards > .live-block.slate-card-hidden{ display: none; }
 @media print{
   .slate-editor-host .slate-card{ box-shadow: none; break-inside: avoid; }
 }
