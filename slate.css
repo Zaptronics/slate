@@ -1462,7 +1462,7 @@
 .slate-editor-host .slate-card[data-show="form"]::before{ background: var(--slate-chart-4); }
 .slate-editor-host .slate-card.has-error::before{ background: var(--danger); }
 .slate-editor-host .slate-card-title{ font-weight: 650; font-size: 0.95em; color: var(--text-muted); letter-spacing: 0.01em; }
-.slate-editor-host .slate-card-body{ min-width: 0; flex: 1 1 auto; }
+.slate-editor-host .slate-card-body{ min-width: 0; flex: 1 1 auto; overflow-x: auto; } /* a wide table scrolls inside its card (0.31.1) */
 .slate-editor-host .slate-card-number{ font-size: 2.6em; font-weight: 700; line-height: 1.1; color: var(--text); font-variant-numeric: tabular-nums; }
 .slate-editor-host .slate-card-chart{ position: relative; height: 240px; }
 .slate-editor-host .slate-card[data-size="full"] .slate-card-chart{ height: 300px; }
@@ -1510,7 +1510,7 @@
 .slate-editor-host .cm-slate-card{ cursor: pointer; margin: 6px 0; }
 /* Cards next to each other in Edit sit side by side, as in Preview (0.31.0). */
 .slate-editor-host .cm-slate-cards{ display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 16px; }
-.slate-editor-host .cm-slate-cards > .live-block{ flex: 1 1 260px; min-width: 0; margin: 8px 0; }
+.slate-editor-host .cm-slate-cards > .live-block{ flex: 1 1 260px; min-width: 0; max-width: 100%; margin: 8px 0; }
 .slate-editor-host .cm-slate-cards > .live-block:has(> .slate-card[data-size="wide"]){ flex: 2 1 540px; }
 .slate-editor-host .cm-slate-cards > .live-block:has(> .slate-card[data-size="full"]){ flex: 1 1 100%; }
 .slate-editor-host .cm-slate-cards > .live-block.slate-card-hidden{ display: none; }

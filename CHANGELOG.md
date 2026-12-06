@@ -1,9 +1,13 @@
 # Changelog
 
+## 0.31.1 - Wide tables scroll inside their card (2026-12-06)
+
+- **A table wider than its card scrolls inside it** (Dave's next small-bugs batch, item 35): a `show: table` card (or a Markdown card holding a wide table) next to other cards pushed past the card's edge and over its neighbour. The card's body now scrolls sideways (`.slate-card-body { overflow-x: auto }`), and in Edit a card in a side-by-side group can't grow wider than the group (`.cm-slate-cards > .live-block { max-width: 100% }`). `slate.css` only; `APP_VERSION` and the built `slate.js` say 0.31.1. See docs/release-0.31.1.md.
+
 ## 0.31.0 - Cards side by side in Edit (2026-12-05)
 
 - **Cards side by side in Edit** (Dave's small bugs item 23d): ```card blocks next to each other (only blank lines between them) are drawn as one block in Edit, laid out like Preview: side by side, `size: wide` taking two places and `size: full` a whole row. Before, each card was its own row in Edit, so a dashboard looked different in each view. A card's ✎ (or a click on the card) opens the group's text with the cursor at that card. `src/slate.js` (`groupCards`, a `cards` block in `renderLiveWidget`), `src/live-preview.js` (the ✎ and click go to the card's line), `slate.css` (`.cm-slate-cards`).
-- `test/cards-check.mjs` checks the group in Edit (one group, cards sharing a row, narrower than the page) and that a card's ✎ puts the cursor at that card. Claude ran it with `hostile-check`, `embeds-check`, `forms-flow-check`, `form-sections-check`, `blockquotes-check`, `code-blocks-check`, `front-matter-check` and `reveal-hold-check`; all passed. See docs/release-0.31.0.md.
+- `test/cards-check.mjs` checks the group in Edit (one group, cards sharing a row, narrower than the page) and that a card's ✎ puts the cursor at that card. Claude ran it with `hostile-check`, `embeds-check`, `forms-flow-check`, `form-sections-check`, `blockquotes-check`, `code-blocks-check`, `front-matter-check` and `reveal-hold-check`; all passed. See docs/released/release-0.31.0.md.
 
 ## 0.30.0 — 2026-12-05
 
