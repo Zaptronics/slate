@@ -288,12 +288,39 @@ export interface SlateFillEndDetail {
   answers: SlateFormAnswers;
 }
 
+/** One change in live editing (0.32.0): a CodeMirror ChangeSet as JSON, and who made it. */
+export interface SlateCollabUpdate {
+  clientID: string;
+  changes: unknown;
+}
+
+/** Another editor's cursor or selection (0.32.0), as offsets into getMarkdown(). */
+export interface SlateRemoteCursor {
+  clientID: string;
+  name: string;
+  anchor: number;
+  head?: number;
+}
+
 export interface SlateEditorApi {
   readonly version: string;
   readonly host: Element;
   readonly documentComplete: boolean;
   getMarkdown(): string;
   setMarkdown(markdown: string): Promise<void>;
+  /**
+   * Live editing (0.32.0): the document becomes `text` (exactly, no blank line added) at the authority's
+   * `version`, and changes are collected for the host to send. Call stopCollab() before loading another file.
+   * Resolves to this editor's client ID.
+   */
+  startCollab(options: { text?: string; version: number; clientID?: string }): Promise<string>;
+  stopCollab(): void;
+  isCollab(): boolean;
+  /** The version synced to, this editor's ID, and its changes the authority hasn't taken yet. */
+  getSendableUpdates(): { version: number; clientID: string; updates: SlateCollabUpdate[] };
+  /** The authority's changes after getSendableUpdates().version, in order (this editor's own included). */
+  receiveUpdates(updates: SlateCollabUpdate[]): Promise<boolean>;
+  setRemoteCursors(cursors: SlateRemoteCursor[]): void;
   getWorkspaceMode(): SlateWorkspaceMode;
   setWorkspaceMode(mode: SlateWorkspaceMode): Promise<SlateWorkspaceMode | void>;
   setReadOnly(readOnly: boolean): Promise<SlateWorkspaceMode>;

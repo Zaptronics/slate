@@ -1615,3 +1615,15 @@
   .slate-editor-host .editor-app[data-printing-code="true"] .editor-grid > .editor-pane{ display: none !important; }
   .slate-editor-host .editor-app[data-printing-code="true"] .editor-grid > .preview-pane{ display: block !important; }
 }
+
+/* Live editing (0.32.0): other people's cursors and selections, one colour each (source-editor.js remoteColors). */
+.slate-editor-host .cm-slate-remote-caret { position: relative; border-left: 2px solid; margin-left: -1px; margin-right: -1px; }
+.slate-editor-host .cm-slate-remote-name { position: absolute; left: -2px; top: -1.35em; padding: 0 4px; border-radius: 3px 3px 3px 0; color: #fff; font-size: 11px; line-height: 1.35em; white-space: nowrap; pointer-events: none; font-family: var(--font-ui, sans-serif); }
+.slate-editor-host .cm-slate-remote-0 { background-color: color-mix(in srgb, #d9480f 22%, transparent); }
+.slate-editor-host .cm-slate-remote-1 { background-color: color-mix(in srgb, #1971c2 22%, transparent); }
+.slate-editor-host .cm-slate-remote-2 { background-color: color-mix(in srgb, #2f9e44 22%, transparent); }
+.slate-editor-host .cm-slate-remote-3 { background-color: color-mix(in srgb, #9c36b5 22%, transparent); }
+.slate-editor-host .cm-slate-remote-4 { background-color: color-mix(in srgb, #e8590c 22%, transparent); }
+.slate-editor-host .cm-slate-remote-5 { background-color: color-mix(in srgb, #0c8599 22%, transparent); }
+.slate-editor-host .cm-slate-remote-6 { background-color: color-mix(in srgb, #c2255c 22%, transparent); }
+.slate-editor-host .cm-slate-remote-7 { background-color: color-mix(in srgb, #5c940d 22%, transparent); }

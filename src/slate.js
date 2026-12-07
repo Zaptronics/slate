@@ -12,7 +12,7 @@ import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFo
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.31.1';
+  const APP_VERSION = '0.32.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -5545,6 +5545,21 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     }));
   }
 
+  // After other editors' changes (live editing): everything that shows the text follows it, and
+  // the host hears of it with `remote: true`, so it doesn't count as this person's change.
+  async function refreshAfterRemote() {
+    const note = selectedNote();
+    if (!note) return;
+    note.content = el.markdownEditor.value;
+    note.updatedAt = Date.now();
+    updateDocumentStats();
+    if (state.editorMode === 'view') schedulePreview();
+    if (state.changes && state.changes.to === null) await renderChanges();
+    if (state.fill) await refreshFill();
+    scheduleDocumentOutlineUpdate();
+    dispatchEditorEvent('slate:change', { markdown: note.content, remote: true });
+  }
+
   function dispatchDocumentChange() {
     scheduleDocumentOutlineUpdate();
     dispatchEditorEvent('slate:change', { markdown: selectedNote()?.content || '' });
@@ -5571,6 +5586,48 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
         if (state.changes && state.changes.to === null) await renderChanges();
         if (state.fill) await refreshFill();
         dispatchDocumentChange();
+      },
+      /**
+       * Live editing (0.32.0): from now on the document is `text` at the authority's `version`, and
+       * every change is collected for the host to send (getSendableUpdates) while the host passes
+       * in everyone else's (receiveUpdates). The text is taken exactly as given (no blank line is
+       * added), so it matches the authority's. Call stopCollab() before loading another file.
+       * Resolves to this editor's client ID.
+       */
+      async startCollab(options = {}) {
+        const note = selectedNote();
+        if (!note) return '';
+        if (state.compare) finishCompare('replaced');
+        const editor = el.markdownEditor;
+        editor.stopCollab();
+        if (typeof options.text === 'string') {
+          note.content = options.text;
+          editor.replaceDocument(options.text);
+        }
+        const id = editor.startCollab({ version: options.version, clientID: options.clientID });
+        await refreshAfterRemote();
+        return id;
+      },
+      stopCollab() {
+        el.markdownEditor.stopCollab();
+      },
+      isCollab() {
+        return el.markdownEditor.collab;
+      },
+      /** The version the editor has synced to, and its changes the authority hasn't taken yet. */
+      getSendableUpdates() {
+        const editor = el.markdownEditor;
+        return { version: editor.collabVersion, clientID: editor.collabClientID, updates: editor.sendableUpdates() };
+      },
+      /** The authority's changes after getSendableUpdates().version, in order; its own come back too. */
+      async receiveUpdates(updates) {
+        if (!el.markdownEditor.receiveUpdates(updates)) return false;
+        await refreshAfterRemote();
+        return true;
+      },
+      /** The other editors' cursors: [{clientID, name, anchor, head}], offsets into getMarkdown(). */
+      setRemoteCursors(cursors) {
+        el.markdownEditor.setRemoteCursors(cursors);
       },
       getWorkspaceMode() {
         return getWorkspaceMode();
@@ -5747,7 +5804,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       'isOutlineOpen', 'setOutlineOpen', 'getOutline', 'revealLine', 'getTopLine', 'compare', 'endCompare',
       'isComparing', 'getCompareState', 'showChanges', 'hideChanges', 'isShowingChanges', 'getChangesState', 'setChangesToggle',
       'getForm', 'isForm', 'startFill', 'endFill', 'isFilling', 'getFillState', 'getFormAnswers', 'setFormAnswers', 'checkForm', 'setFormProblems', 'setFormStatus', 'selectSourceRange', 'getSourceSelection', 'restoreView', 'setSourceHighlights', 'isDocumentComplete', 'getCompletionState',
-      'onDocumentComplete', 'focus', 'setPlainText', 'isPlainText'
+      'onDocumentComplete', 'focus', 'setPlainText', 'isPlainText',
+      'startCollab', 'stopCollab', 'isCollab', 'getSendableUpdates', 'receiveUpdates', 'setRemoteCursors'
     ];
     methodNames.forEach(name => {
       facade[name] = (...args) => mountedApi[name](...args);

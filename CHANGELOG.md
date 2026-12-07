@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.32.0 - Live editing (2026-12-07)
+
+- **Live editing** (step 3 of Collumii's autosave and live editing design, Dave 2026-12-07 "clear the decks"): Slate takes part in CodeMirror's collaborative editing (`@codemirror/collab`). The host starts it with the authority's text and version (`startCollab`), sends what `getSendableUpdates()` gives after each change, and passes everyone's changes in order to `receiveUpdates()`; Slate moves its own unsent changes over the ones that came first. Other people's changes refresh Preview, stats and the outline, fire `slate:change` with `remote: true`, and are not undone by Undo. `setRemoteCursors()` draws the others' cursors and selections with their names, a colour each. `src/source-editor.js`, `src/slate.js`, `slate.css`, `slate-editor.d.ts`, `package.json` (`@codemirror/collab` ^6.1.1).
+- `test/collab-check.mjs` checks two editors typing at once converge through an authority that refuses changes on an old version, remote changes are announced as remote and kept by Undo, and cursors draw under a strict Content-Security-Policy. See docs/release-0.32.0.md.
+
 ## 0.31.1 - Wide tables scroll inside their card (2026-12-06)
 
 - **A table wider than its card scrolls inside it** (Dave's next small-bugs batch, item 35): a `show: table` card (or a Markdown card holding a wide table) next to other cards pushed past the card's edge and over its neighbour. The card's body now scrolls sideways (`.slate-card-body { overflow-x: auto }`), and in Edit a card in a side-by-side group can't grow wider than the group (`.cm-slate-cards > .live-block { max-width: 100% }`). `slate.css` only; `APP_VERSION` and the built `slate.js` say 0.31.1. See docs/release-0.31.1.md.

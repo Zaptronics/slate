@@ -5,8 +5,9 @@ import * as edition from './edition.js';
 // own edits call onInput; changes made through this interface don't, and callers announce
 // them themselves.
 
-import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
-import { Decoration, EditorView, drawSelection, keymap, placeholder } from '@codemirror/view';
+import { Annotation, ChangeSet, Compartment, EditorSelection, EditorState, Prec, RangeSetBuilder, StateEffect, StateField, Transaction } from '@codemirror/state';
+import { Decoration, EditorView, WidgetType, drawSelection, keymap, placeholder } from '@codemirror/view';
+import { collab, getClientID, getSyncedVersion, receiveUpdates, sendableUpdates } from '@codemirror/collab';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { HighlightStyle, Language, defineLanguageFacet, ensureSyntaxTree, languageDataProp, syntaxHighlighting } from '@codemirror/language';
 import { Table, TaskList, Autolink, parser as markdownParser } from '@lezer/markdown';
@@ -49,6 +50,72 @@ const findMatches = StateField.define({
         .sort((a, b) => a[0] - b[0] || a[1] - b[1])
         .forEach(([from, to, index]) => builder.add(from, to, index === current ? findCurrentMark : findMatchMark));
       value = builder.finish();
+    }
+    return value;
+  },
+  provide: field => EditorView.decorations.from(field),
+});
+
+// Live editing (0.32.0): the other editors' cursors and selections, from the host. They follow
+// edits until the host sends them again.
+const setRemoteCursors = StateEffect.define();
+const remoteColors = ['#d9480f', '#1971c2', '#2f9e44', '#9c36b5', '#e8590c', '#0c8599', '#c2255c', '#5c940d'];
+
+class RemoteCaret extends WidgetType {
+  constructor(name, color) {
+    super();
+    this.name = name;
+    this.color = color;
+  }
+  eq(other) {
+    return other.name === this.name && other.color === this.color;
+  }
+  toDOM() {
+    const caret = document.createElement('span');
+    caret.className = 'cm-slate-remote-caret';
+    caret.style.borderLeftColor = this.color;
+    const label = document.createElement('span');
+    label.className = 'cm-slate-remote-name';
+    label.style.backgroundColor = this.color;
+    label.textContent = this.name;
+    caret.append(label);
+    return caret;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+// A colour per editor, the same in every browser. Its selection is a class from slate.css (not a
+// style attribute or a theme rule), so a strict Content-Security-Policy still draws it.
+function remoteColorIndex(id) {
+  let hash = 0;
+  for (const char of String(id)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash % remoteColors.length;
+}
+
+const remoteCursors = StateField.define({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    value = value.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (!effect.is(setRemoteCursors)) continue;
+      const length = transaction.state.doc.length;
+      const clamp = offset => Math.max(0, Math.min(length, Number(offset) || 0));
+      const ranges = [];
+      for (const cursor of effect.value) {
+        const anchor = clamp(cursor.anchor);
+        const head = clamp(cursor.head ?? cursor.anchor);
+        const index = remoteColorIndex(cursor.clientID || cursor.name);
+        const color = remoteColors[index];
+        const name = String(cursor.name || 'Someone').slice(0, 40);
+        if (anchor !== head) {
+          ranges.push(Decoration.mark({ class: `cm-slate-remote-selection cm-slate-remote-${index}` })
+            .range(Math.min(anchor, head), Math.max(anchor, head)));
+        }
+        ranges.push(Decoration.widget({ widget: new RemoteCaret(name, color), side: 1 }).range(head));
+      }
+      value = Decoration.set(ranges, true);
     }
     return value;
   },
@@ -134,6 +201,8 @@ export function createSourceEditor(parent, options = {}) {
   const comparison = new Compartment();
   const language = new Compartment();
   const spelling = new Compartment();
+  const collaboration = new Compartment();
+  let collabOn = false;
   const sourceHighlight = syntaxHighlighting(markdownHighlight);
   let liveExtension = null;
   let readOnly = false;
@@ -158,6 +227,8 @@ export function createSourceEditor(parent, options = {}) {
         placeholder(options.placeholder || ''),
         EditorState.tabSize.of(2),
         findMatches,
+        remoteCursors,
+        collaboration.of([]),
         Prec.high(keymap.of(options.keymap || [])),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         editable.of([EditorState.readOnly.of(false), EditorView.editable.of(true)]),
@@ -170,7 +241,8 @@ export function createSourceEditor(parent, options = {}) {
         EditorView.domEventHandlers(options.domEventHandlers || {}),
         EditorView.updateListener.of(update => {
           if (!update.docChanged) return;
-          if (update.transactions.every(transaction => transaction.annotation(programmatic))) return;
+          // Code's own changes, and changes from other editors (live editing), are not input.
+          if (update.transactions.every(transaction => transaction.annotation(programmatic) || transaction.annotation(Transaction.remote))) return;
           // After this update finishes, so the handler may change the text itself.
           queueMicrotask(() => options.onInput?.());
         }),
@@ -386,6 +458,48 @@ export function createSourceEditor(parent, options = {}) {
     focus() {
       view.focus();
     },
+
+    // Live editing (0.32.0, @codemirror/collab): the host carries changes to and from a central
+    // authority; this editor rebases its own over the ones that came first.
+    get collab() {
+      return collabOn;
+    },
+    /** Starts from `version` of the authority's text, which must be the editor's text now. */
+    startCollab({ version = 0, clientID } = {}) {
+      collabOn = true;
+      view.dispatch({
+        effects: collaboration.reconfigure(collab({ startVersion: Number(version) || 0, ...(clientID ? { clientID: String(clientID) } : {}) })),
+      });
+      return getClientID(view.state);
+    },
+    stopCollab() {
+      if (!collabOn) return;
+      collabOn = false;
+      view.dispatch({ effects: [collaboration.reconfigure([]), setRemoteCursors.of([])] });
+    },
+    get collabVersion() {
+      return collabOn ? getSyncedVersion(view.state) : 0;
+    },
+    get collabClientID() {
+      return collabOn ? getClientID(view.state) : '';
+    },
+    /** This editor's changes the authority hasn't taken yet, as JSON. */
+    sendableUpdates() {
+      if (!collabOn) return [];
+      return sendableUpdates(view.state).map(update => ({ clientID: update.clientID, changes: update.changes.toJSON() }));
+    },
+    /** Applies the authority's changes ({clientID, changes} with changes as JSON), in order. */
+    receiveUpdates(updates) {
+      if (!collabOn || !updates?.length) return false;
+      const parsed = updates.map(update => ({ clientID: String(update.clientID), changes: ChangeSet.fromJSON(update.changes) }));
+      view.dispatch(receiveUpdates(view.state, parsed));
+      return true;
+    },
+    /** The other editors' cursors: [{clientID, name, anchor, head, color?}], offsets in this text. */
+    setRemoteCursors(cursors) {
+      view.dispatch({ effects: setRemoteCursors.of(Array.isArray(cursors) ? cursors : []) });
+    },
+
     get scrollTop() {
       return view.scrollDOM.scrollTop;
     },
