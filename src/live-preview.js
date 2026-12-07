@@ -9,6 +9,7 @@ import { Prec, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view';
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
+import { EXTRA_HIGHLIGHTS, INLINE_NODES, footnoteKey, parseEmbed, parseWikiTarget, scanFootnotes } from './markdown-extras.js';
 
 const setFocused = StateEffect.define();
 
@@ -119,6 +120,75 @@ class InlineImageWidget extends WidgetType {
   toDOM() { return this.render(this.alt, this.url, this.title); }
 }
 
+/** Maths ($…$, or $$…$$ inside a line), drawn by KaTeX once it loads (0.33.0). A click edits it. */
+class MathsWidget extends WidgetType {
+  constructor(tex, display, render) {
+    super();
+    this.tex = tex;
+    this.display = display;
+    this.render = render;
+  }
+  eq(other) { return other.tex === this.tex && other.display === this.display; }
+  toDOM() {
+    const maths = document.createElement('span');
+    maths.className = `slate-maths cm-slate-maths${this.display ? ' slate-maths-display' : ''}`;
+    maths.dataset.tex = this.tex;
+    maths.dataset.maths = this.display ? 'display' : 'inline';
+    const code = document.createElement('code');
+    code.textContent = this.tex;
+    maths.append(code);
+    this.render?.(maths);
+    return maths;
+  }
+  ignoreEvent() { return false; }
+}
+
+/** A footnote's number in place of [^label] or ^[text] (0.33.0); its text shows on hover. A click edits it. */
+class FootnoteWidget extends WidgetType {
+  constructor(number, title) {
+    super();
+    this.number = number;
+    this.title = title;
+  }
+  eq(other) { return other.number === this.number && other.title === this.title; }
+  toDOM() {
+    const sup = document.createElement('sup');
+    sup.className = 'slate-footnote-ref cm-slate-footnote-ref';
+    sup.textContent = String(this.number);
+    if (this.title) sup.title = this.title;
+    return sup;
+  }
+  ignoreEvent() { return false; }
+}
+
+/** The › between a note and its heading in [[note#heading]] (0.33.0). */
+class SeparatorWidget extends WidgetType {
+  eq() { return true; }
+  toDOM() {
+    const separator = document.createElement('span');
+    separator.className = 'cm-slate-wiki-separator';
+    separator.textContent = ' › ';
+    return separator;
+  }
+}
+
+/** A picture embedded in a line of text with ![[name]] (0.33.0), drawn by the host's renderer. */
+class EmbedInlineWidget extends WidgetType {
+  constructor(inner, render) {
+    super();
+    this.inner = inner;
+    this.render = render;
+  }
+  eq(other) { return other.inner === this.inner; }
+  toDOM() { return this.render(this.inner); }
+}
+
+/** A footnote's text for a tooltip: one line, at most 300 characters. */
+function noteTitle(text) {
+  const plain = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return plain.length > 300 ? `${plain.slice(0, 299)}…` : plain;
+}
+
 // A table, standalone image or video, a diagram or a named embed. Inactive it replaces its lines; active (cursor
 // inside) a media block or diagram is drawn under its source, and a table shows only its source.
 class BlockWidget extends WidgetType {
@@ -135,6 +205,8 @@ class BlockWidget extends WidgetType {
     if (this.block.type === 'table') return 34 * (this.block.toLine - this.block.fromLine) + 30;
     if (this.block.type === 'frontmatter') return this.block.heading ? 72 : 26;
     if (this.block.type === 'cards') return 260 * Math.ceil(this.block.cards.length / 3);
+    if (this.block.type === 'callout') return 27 * (this.block.toLine - this.block.fromLine + 1) + 40;
+    if (this.block.type === 'maths') return 30 * (this.block.toLine - this.block.fromLine) + 50;
     return this.block.type === 'video' ? 420 : this.block.type === 'diagram' || this.block.type === 'embed' ? 320 : 260;
   }
   toDOM(view) {
@@ -187,6 +259,21 @@ class BlockWidget extends WidgetType {
         reveal(1);
         return;
       }
+      // A callout (0.33.0): its title row folds and unfolds a callout that folds; a click anywhere
+      // else opens its text. Ctrl+click on a link follows it (handled above).
+      if (this.block.type === 'callout' && !this.active) {
+        if (event.target.closest('summary')) return;
+        if (event.target.closest('input, select, textarea, audio, video')) return;
+        event.preventDefault();
+        reveal(0);
+        return;
+      }
+      // Maths over several lines (0.33.0): a click shows the TeX, like a diagram.
+      if (this.block.type === 'maths' && !this.active) {
+        event.preventDefault();
+        reveal(this.block.toLine > this.block.fromLine ? 1 : 0);
+        return;
+      }
       // Clicking a diagram shows its source, like its ✎ button.
       if (this.block.type === 'diagram' && !this.active) {
         event.preventDefault();
@@ -219,7 +306,10 @@ class BlockWidget extends WidgetType {
       const link = event.target.closest('a');
       if (!link || link.closest('svg')) return;
       event.preventDefault();
-      if ((event.ctrlKey || event.metaKey) && link.dataset.mdUrl) window.open(link.href, '_blank', 'noopener');
+      const ctrl = event.ctrlKey || event.metaKey;
+      if (ctrl && link.classList.contains('slate-anchor-link')) this.options.revealAnchor?.(link.dataset.anchor);
+      else if (ctrl && link.classList.contains('slate-tag')) this.options.onTag?.(link.dataset.tag);
+      else if (ctrl && link.dataset.mdUrl) window.open(link.href, '_blank', 'noopener');
     });
     return dom;
   }
@@ -247,8 +337,9 @@ function cellEnd(text, index) {
   return from + text.slice(from, end).trimEnd().length;
 }
 
-const codeNodes = new Set(['InlineCode', 'CodeText', 'FencedCode', 'CodeBlock', 'CodeMark']);
-const wikiPattern = /\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g;
+const codeNodes = new Set(['InlineCode', 'CodeText', 'FencedCode', 'CodeBlock', 'CodeMark', 'InlineMath', 'MathBlock', 'TextComment', 'TextCommentBlock']);
+// [[note]], [[note#heading|text]], and ![[embed]] (0.33.0).
+const wikiPattern = /(!?)\[\[([^\]\n]+?)\]\]/g;
 
 function linkTitle(node, state) {
   const title = node.getChild('LinkTitle');
@@ -271,19 +362,25 @@ export function livePreview(options) {
     }));
   }
 
+  // Footnote numbers (0.33.0), read from the whole document whenever it changes.
+  const footnotesField = StateField.define({
+    create: state => scanFootnotes(state.doc.toString()),
+    update: (value, transaction) => (transaction.docChanged ? scanFootnotes(transaction.state.doc.toString()) : value),
+  });
+
   function blockDecorations(state) {
     const decorations = [];
     for (const block of state.field(blocksField)) {
       const active = touches(state, block.from, block.to);
-      if (active) {
-        // Its source, in the editor font so table columns line up.
+      if (active && block.type !== 'callout') {
+        // Its source, in the editor font so table columns line up. A callout's is prose.
         for (let number = block.fromLine + 1; number <= block.toLine + 1; number += 1) {
           decorations.push(Decoration.line({ class: 'cm-slate-block-source' }).range(state.doc.line(number).from));
         }
       }
       if (!active) {
         decorations.push(Decoration.replace({ widget: new BlockWidget(block, false, options), block: true }).range(block.from, block.to));
-      } else if (block.type !== 'table' && block.type !== 'frontmatter') {
+      } else if (block.type !== 'table' && block.type !== 'frontmatter' && block.type !== 'callout') {
         decorations.push(Decoration.widget({ widget: new BlockWidget(block, true, options), block: true, side: 1 }).range(block.to));
       }
     }
@@ -316,6 +413,8 @@ export function livePreview(options) {
     const hide = (from, to) => { if (to > from) add(`h${from}:${to}`, hidden.range(from, to)); };
     const lineClass = (line, className) => add(`l${line.from}:${className}`, Decoration.line({ class: className }).range(line.from));
     const insideBlock = pos => blocks.some(block => pos >= block.from && pos <= block.to);
+    // Inline footnotes drawn as their number: wiki links inside them are not drawn as well.
+    const drawnNotes = [];
     const spacesAfter = pos => {
       let end = pos;
       while (end < doc.length && (doc.sliceString(end, end + 1) === ' ' || doc.sliceString(end, end + 1) === '\t')) end += 1;
@@ -363,11 +462,71 @@ export function livePreview(options) {
             return false;
           }
 
-          if (name === 'Emphasis' || name === 'StrongEmphasis' || Object.hasOwn(edition.inlineNodes, name)) {
+          if (name === 'Emphasis' || name === 'StrongEmphasis' || Object.hasOwn(INLINE_NODES, name) || Object.hasOwn(edition.inlineNodes, name)) {
             if (!touches(state, node.from, node.to)) {
-              node.node.getChildren(edition.inlineNodes[name] || 'EmphasisMark').forEach(mark => hide(mark.from, mark.to));
+              node.node.getChildren(INLINE_NODES[name] || edition.inlineNodes[name] || 'EmphasisMark').forEach(mark => hide(mark.from, mark.to));
             }
             return true;
+          }
+
+          // ---- Obsidian Markdown (0.33.0, see markdown-extras.js) ----
+          if (name === 'InlineMath') {
+            const marks = node.node.getChildren('MathMark');
+            if (marks.length < 2) return false;
+            if (touches(state, node.from, node.to)) {
+              add(`ms${node.from}`, Decoration.mark({ class: 'cm-slate-maths-source' }).range(node.from, node.to));
+            } else {
+              const tex = state.sliceDoc(marks[0].to, marks[1].from).trim();
+              const display = marks[0].to - marks[0].from === 2;
+              add(`m${node.from}`, Decoration.replace({ widget: new MathsWidget(tex, display, options.renderMaths) }).range(node.from, node.to));
+            }
+            return false;
+          }
+
+          if (name === 'MathBlock' || name === 'TextCommentBlock') {
+            // A $$ block Edit doesn't draw (unclosed, or inside a quote), or a %% comment: dimmed text.
+            const className = name === 'MathBlock' ? 'cm-slate-maths-lines' : 'cm-slate-comment-line';
+            for (let pos = Math.max(node.from, from); pos <= Math.min(node.to, to);) {
+              const line = doc.lineAt(pos);
+              lineClass(line, className);
+              pos = line.to + 1;
+            }
+            return false;
+          }
+
+          if (name === 'TextComment' || name === 'BlockId' || name === 'CalloutMark') return false;
+
+          if (name === 'FootnoteRef') {
+            const notes = state.field(footnotesField);
+            const key = footnoteKey(state.sliceDoc(node.from + 2, node.to - 1));
+            const number = notes.numbers.get(key);
+            if (number && !touches(state, node.from, node.to)) {
+              add(`f${node.from}`, Decoration.replace({ widget: new FootnoteWidget(number, noteTitle(notes.definitions.get(key)?.text)) }).range(node.from, node.to));
+            }
+            return false;
+          }
+
+          if (name === 'InlineFootnote') {
+            const note = state.field(footnotesField).inlineAt.get(node.from);
+            if (!note || touches(state, node.from, node.to)) return true;
+            add(`f${node.from}`, Decoration.replace({ widget: new FootnoteWidget(note.number, noteTitle(note.text)) }).range(node.from, node.to));
+            drawnNotes.push([node.from, node.to]);
+            return false;
+          }
+
+          if (name === 'FootnoteDefinition') {
+            for (let pos = Math.max(node.from, from); pos <= Math.min(node.to, to);) {
+              const line = doc.lineAt(pos);
+              lineClass(line, 'cm-slate-footnote-def');
+              pos = line.to + 1;
+            }
+            return true;
+          }
+
+          if (name === 'HashTag') {
+            const tag = state.sliceDoc(node.from + 1, node.to);
+            add(`g${node.from}`, Decoration.mark({ class: 'cm-slate-tag', attributes: { 'data-tag': tag, title: `#${tag}` } }).range(node.from, node.to));
+            return false;
           }
 
           if (name === 'InlineCode') {
@@ -489,7 +648,9 @@ export function livePreview(options) {
         },
       });
 
-      // Wiki links are Slate's own syntax, not part of the Markdown grammar.
+      // Wiki links are Slate's own syntax, not part of the Markdown grammar. Since 0.33.0 they can
+      // name a heading or block ([[note#heading]], [[#heading]] in this note, [[note#^id]]), and
+      // ![[name]] embeds a picture where it stands (a line of its own is a block, see slate.js).
       for (let pos = from; pos <= to;) {
         const line = doc.lineAt(pos);
         pos = line.to + 1;
@@ -497,17 +658,46 @@ export function livePreview(options) {
         for (const match of line.text.matchAll(wikiPattern)) {
           const start = line.from + match.index;
           const end = start + match[0].length;
-          if (codeNodes.has(tree.resolveInner(start + 2, 1).name)) continue;
-          if (touches(state, start, end)) continue;
-          const displayFrom = match[2] === undefined ? start + 2 : start + 3 + match[1].length;
-          const noteName = match[1].trim();
-          hide(start, displayFrom);
-          hide(end - 2, end);
-          add(`w${start}`, Decoration.mark({
-            tagName: 'a',
-            class: 'wiki-link cm-slate-wiki',
-            attributes: { href: '#', 'data-note-name': noteName, title: `[[${noteName}]]` },
-          }).range(displayFrom, end - 2));
+          const open = start + match[1].length;
+          if (codeNodes.has(tree.resolveInner(open + 2, 1).name)) continue;
+          if (touches(state, start, end) || drawnNotes.some(([noteFrom, noteTo]) => start >= noteFrom && end <= noteTo)) continue;
+          const inner = match[2];
+          if (match[1]) {
+            if (options.renderEmbedInline && parseEmbed(inner).kind === 'image') {
+              add(`e${start}`, Decoration.replace({ widget: new EmbedInlineWidget(inner, options.renderEmbedInline) }).range(start, end));
+              continue;
+            }
+            hide(start, open);
+          }
+          const link = parseWikiTarget(inner);
+          const innerFrom = open + 2;
+          const innerTo = end - 2;
+          const pipe = inner.indexOf('|');
+          const attributes = { href: '#', title: `[[${link.target}]]` };
+          if (link.name) attributes['data-note-name'] = link.name;
+          if (link.anchor) attributes['data-anchor'] = link.anchor;
+          // A link into this note (only an anchor) is Slate's to follow, not the host's.
+          const className = link.name ? 'wiki-link cm-slate-wiki' : 'slate-anchor-link cm-slate-wiki';
+          let textFrom = innerFrom;
+          let textTo = innerTo;
+          if (pipe !== -1 && link.alias.trim()) {
+            textFrom = innerFrom + pipe + 1;
+          } else {
+            if (pipe !== -1) {
+              hide(innerFrom + pipe, innerTo);
+              textTo = innerFrom + pipe;
+            }
+            const target = inner.slice(0, textTo - innerFrom);
+            let first = true;
+            for (let at = target.indexOf('#'); at !== -1; at = target.indexOf('#', at + 1)) {
+              if (first && !link.name) hide(innerFrom + at, innerFrom + at + 1);
+              else add(`s${innerFrom + at}`, Decoration.replace({ widget: new SeparatorWidget() }).range(innerFrom + at, innerFrom + at + 1));
+              first = false;
+            }
+          }
+          hide(open, textFrom);
+          hide(textTo, end);
+          if (textTo > textFrom) add(`w${start}`, Decoration.mark({ tagName: 'a', class: className, attributes }).range(textFrom, textTo));
         }
       }
     }
@@ -533,6 +723,7 @@ export function livePreview(options) {
   return [
     focusedField,
     EditorView.focusChangeEffect.of((_state, focusing) => setFocused.of(focusing)),
+    footnotesField,
     blocksField,
     blockDecorationsField,
     inlinePlugin,
@@ -543,7 +734,7 @@ export function livePreview(options) {
       // never reached the link).
       mousedown(event) {
         const opens = event.target.closest?.('.cm-slate-external')
-          || ((event.ctrlKey || event.metaKey) && event.target.closest?.('a.cm-slate-link, .cm-slate-wiki'));
+          || ((event.ctrlKey || event.metaKey) && event.target.closest?.('a.cm-slate-link, .cm-slate-wiki, .cm-slate-tag'));
         if (!opens) return false;
         event.preventDefault();
         return true;
@@ -556,10 +747,18 @@ export function livePreview(options) {
           window.open(external.dataset.mdUrl, '_blank', 'noopener');
           return true;
         }
+        const ctrl = event.ctrlKey || event.metaKey;
+        const tag = event.target.closest?.('.cm-slate-tag');
+        if (tag && ctrl && view.contentDOM.contains(tag)) {
+          event.preventDefault();
+          options.onTag?.(tag.dataset.tag);
+          return true;
+        }
         const link = event.target.closest?.('a');
         if (!link || !view.contentDOM.contains(link)) return false;
         event.preventDefault();
-        if ((event.ctrlKey || event.metaKey) && link.dataset.mdUrl) window.open(link.href, '_blank', 'noopener');
+        if (ctrl && link.classList.contains('slate-anchor-link')) options.revealAnchor?.(link.dataset.anchor);
+        else if (ctrl && link.dataset.mdUrl) window.open(link.href, '_blank', 'noopener');
         return false;
       },
     }),
@@ -576,6 +775,7 @@ export const livePreviewHighlight = syntaxHighlighting(HighlightStyle.define([
   { tag: tags.heading, fontWeight: '700' },
   { tag: tags.strong, fontWeight: '720' },
   { tag: tags.emphasis, fontStyle: 'italic' },
+  ...EXTRA_HIGHLIGHTS,
   ...edition.highlights,
   { tag: tags.link, color: 'var(--accent-strong)' },
   { tag: tags.url, color: 'var(--text-muted)' },
@@ -644,4 +844,12 @@ const livePreviewTheme = EditorView.theme({
   '.cm-slate-block .live-media-figure': { margin: '0' },
   '.cm-slate-block-active .media-source-toggle': { opacity: '1' },
   '.cm-slate-block-active .media-source-toggle::before': { content: '"✓"' },
+  // Obsidian Markdown (0.33.0); the drawn parts (callouts, maths, tags, footnotes) are in slate.css.
+  '.cm-slate-block.cm-slate-callout': { cursor: 'text', fontSize: '16px', lineHeight: '1.7' },
+  '.cm-slate-block.cm-slate-maths': { cursor: 'text' },
+  '.cm-slate-maths-source, .cm-slate-maths-lines': { fontFamily: 'var(--font-editor)', fontSize: '.9em' },
+  '.cm-slate-comment-line': { color: 'var(--text-muted)' },
+  '.cm-slate-footnote-def': { fontSize: '.92em', color: 'var(--text-muted)' },
+  '.cm-slate-footnote-ref': { cursor: 'text' },
+  '.cm-slate-wiki-separator': { color: 'var(--text-muted)' },
 });

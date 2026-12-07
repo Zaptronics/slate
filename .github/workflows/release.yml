@@ -34,6 +34,10 @@ jobs:
         run: node test/hostile-check.mjs
       - name: Verify dashboard cards
         run: node test/cards-check.mjs
+      - name: Verify Obsidian Markdown rules
+        run: node test/markdown-extras-check.mjs
+      - name: Verify Obsidian Markdown in Edit, Source, Preview and print
+        run: node test/obsidian-check.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: slate-component
@@ -43,3 +47,4 @@ jobs:
             slate-editor.d.ts
             mermaid/
             charts/
+            maths/

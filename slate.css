@@ -1627,3 +1627,191 @@
 .slate-editor-host .cm-slate-remote-5 { background-color: color-mix(in srgb, #0c8599 22%, transparent); }
 .slate-editor-host .cm-slate-remote-6 { background-color: color-mix(in srgb, #c2255c 22%, transparent); }
 .slate-editor-host .cm-slate-remote-7 { background-color: color-mix(in srgb, #5c940d 22%, transparent); }
+
+/* ---- Obsidian Markdown (0.33.0) ----------------------------------------------------------------
+   Callouts, highlights, comments, footnotes, maths, embeds, heading and block links and #tags.
+   Slate's own colours and icons: each callout kind has one colour, used for its border, title and
+   icon, and a faint wash of it behind the text. */
+.slate-editor-host{
+  --slate-highlight: rgba(255, 208, 0, .38);
+  --slate-callout-note: #2f6fd0;
+  --slate-callout-abstract: #138a9c;
+  --slate-callout-info: #0b7fc0;
+  --slate-callout-todo: #2f6fd0;
+  --slate-callout-tip: #10896a;
+  --slate-callout-important: #7651b5;
+  --slate-callout-success: #2a8f47;
+  --slate-callout-question: #b8620e;
+  --slate-callout-warning: #a87400;
+  --slate-callout-caution: #c62f39;
+  --slate-callout-failure: #c62f39;
+  --slate-callout-danger: #bf2626;
+  --slate-callout-bug: #c42c62;
+  --slate-callout-example: #6745d6;
+  --slate-callout-quote: #756d7e;
+}
+.slate-editor-host[data-theme="dark"]{
+  --slate-highlight: rgba(255, 196, 0, .3);
+  --slate-callout-note: #6aa3ff;
+  --slate-callout-abstract: #45bccf;
+  --slate-callout-info: #4cb2ee;
+  --slate-callout-todo: #6aa3ff;
+  --slate-callout-tip: #3ccb9f;
+  --slate-callout-important: #b494e6;
+  --slate-callout-success: #56c978;
+  --slate-callout-question: #eda25a;
+  --slate-callout-warning: #e3b547;
+  --slate-callout-caution: #f2747c;
+  --slate-callout-failure: #f2747c;
+  --slate-callout-danger: #f25c5c;
+  --slate-callout-bug: #f270a1;
+  --slate-callout-example: #a48cf6;
+  --slate-callout-quote: #aaa1b3;
+}
+.slate-editor-host[data-theme="paper"]{
+  --slate-highlight: rgba(222, 165, 0, .42);
+  --slate-callout-note: #1f4f99;
+  --slate-callout-abstract: #0d6b78;
+  --slate-callout-info: #0b5f91;
+  --slate-callout-todo: #1f4f99;
+  --slate-callout-tip: #0b6a51;
+  --slate-callout-important: #5a3a94;
+  --slate-callout-success: #1f6e36;
+  --slate-callout-question: #8f4a08;
+  --slate-callout-warning: #7d5600;
+  --slate-callout-caution: #a3222b;
+  --slate-callout-failure: #a3222b;
+  --slate-callout-danger: #9c1c1c;
+  --slate-callout-bug: #9e1f4d;
+  --slate-callout-example: #4f33ad;
+  --slate-callout-quote: #4f473b;
+}
+
+/* Highlights and strikethrough. */
+.slate-editor-host .markdown-body mark, .slate-editor-host .format-toolbar mark{
+  background: var(--slate-highlight); color: inherit; padding: 0 .12em; border-radius: 2px;
+}
+.slate-editor-host .markdown-body del, .slate-editor-host .markdown-body s{ text-decoration: line-through; }
+
+/* Callouts. */
+.slate-editor-host .slate-callout{
+  --slate-callout: var(--slate-callout-note);
+  position: relative;
+  margin: 1em 0;
+  padding: .55em 1em .6em;
+  border-left: 4px solid var(--slate-callout);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--slate-callout) 8%, var(--panel));
+  color: var(--text);
+}
+.slate-editor-host .slate-callout[data-callout="abstract"]{ --slate-callout: var(--slate-callout-abstract); }
+.slate-editor-host .slate-callout[data-callout="info"]{ --slate-callout: var(--slate-callout-info); }
+.slate-editor-host .slate-callout[data-callout="todo"]{ --slate-callout: var(--slate-callout-todo); }
+.slate-editor-host .slate-callout[data-callout="tip"]{ --slate-callout: var(--slate-callout-tip); }
+.slate-editor-host .slate-callout[data-callout="important"]{ --slate-callout: var(--slate-callout-important); }
+.slate-editor-host .slate-callout[data-callout="success"]{ --slate-callout: var(--slate-callout-success); }
+.slate-editor-host .slate-callout[data-callout="question"]{ --slate-callout: var(--slate-callout-question); }
+.slate-editor-host .slate-callout[data-callout="warning"]{ --slate-callout: var(--slate-callout-warning); }
+.slate-editor-host .slate-callout[data-callout="caution"]{ --slate-callout: var(--slate-callout-caution); }
+.slate-editor-host .slate-callout[data-callout="failure"]{ --slate-callout: var(--slate-callout-failure); }
+.slate-editor-host .slate-callout[data-callout="danger"]{ --slate-callout: var(--slate-callout-danger); }
+.slate-editor-host .slate-callout[data-callout="bug"]{ --slate-callout: var(--slate-callout-bug); }
+.slate-editor-host .slate-callout[data-callout="example"]{ --slate-callout: var(--slate-callout-example); }
+.slate-editor-host .slate-callout[data-callout="quote"]{ --slate-callout: var(--slate-callout-quote); }
+.slate-editor-host .slate-callout-title{
+  display: flex; align-items: center; gap: .45em;
+  color: var(--slate-callout); font-weight: 650; line-height: 1.4;
+}
+.slate-editor-host .slate-callout-title-text{ flex: 1; min-width: 0; }
+.slate-editor-host .slate-callout-icon{
+  flex: none; width: 1.05em; height: 1.05em;
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.slate-editor-host .slate-callout-content{ margin-top: .3em; }
+.slate-editor-host .slate-callout-content > :first-child{ margin-top: 0; }
+.slate-editor-host .slate-callout-content > :last-child{ margin-bottom: 0; }
+.slate-editor-host details.slate-callout > summary{ cursor: pointer; list-style: none; }
+.slate-editor-host details.slate-callout > summary::-webkit-details-marker{ display: none; }
+.slate-editor-host details.slate-callout > summary::after{
+  content: ""; flex: none; width: .45em; height: .45em; margin: 0 .25em 0 .4em;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg); transition: transform 120ms ease; opacity: .8;
+}
+.slate-editor-host details.slate-callout[open] > summary::after{ transform: rotate(45deg); }
+.slate-editor-host .slate-callout .media-source-toggle{ top: 4px; right: 6px; }
+.slate-editor-host .slate-callout:hover .media-source-toggle{ opacity: 1; }
+.slate-editor-host .cm-slate-callout{ padding-top: .2em; padding-bottom: .2em; }
+
+/* Comments: hidden in Preview (as HTML comments are); a line that only names a block shows nothing. */
+.slate-editor-host .live-block.is-footnote-definition, .slate-editor-host .live-block.is-block-id{ display: none; }
+/* A hidden block between two blank lines would leave a double gap: the blank line after it goes too. */
+.slate-editor-host .live-block.is-empty + .live-block:is(.is-comment, .is-footnote-definition, .is-block-id) + .live-block.is-empty{ display: none; }
+
+/* Footnotes: numbers in the text, the notes at the end. */
+.slate-editor-host .slate-footnote-ref{ font-size: .75em; line-height: 0; vertical-align: super; margin-left: .08em; }
+.slate-editor-host .slate-footnote-ref a{ color: var(--accent-strong); text-decoration: none; padding: 0 .1em; }
+.slate-editor-host .slate-footnote-ref a::before{ content: "["; }
+.slate-editor-host .slate-footnote-ref a::after{ content: "]"; }
+.slate-editor-host .cm-slate-footnote-ref::before{ content: "["; }
+.slate-editor-host .cm-slate-footnote-ref::after{ content: "]"; }
+.slate-editor-host .cm-slate-footnote-ref{ color: var(--accent-strong); }
+.slate-editor-host .slate-footnotes{
+  margin-top: 2.2em; padding-top: .8em; border-top: 1px solid var(--border);
+  font-size: .9em; color: var(--text);
+}
+.slate-editor-host .slate-footnotes ol{ margin: 0; padding-left: 1.6em; }
+.slate-editor-host .slate-footnotes li{ margin: .3em 0; border-radius: 5px; }
+.slate-editor-host .slate-footnotes li > p{ margin: .2em 0; }
+.slate-editor-host .slate-footnote-back{ text-decoration: none; color: var(--accent-strong); font-size: .9em; }
+.slate-editor-host .slate-flash{ background: var(--accent-soft); transition: background 180ms ease; border-radius: 4px; }
+
+/* Maths: the TeX shows as code until KaTeX has drawn it. */
+.slate-editor-host .slate-maths > code{ font-size: .88em; }
+.slate-editor-host .slate-maths[data-maths-drawn="failed"] > code{ border-color: var(--danger); }
+.slate-editor-host div.slate-maths, .slate-editor-host .slate-maths-display{ display: block; position: relative; margin: .8em 0; text-align: center; overflow-x: auto; overflow-y: hidden; }
+.slate-editor-host .slate-maths-display .katex-display{ margin: 0; }
+.slate-editor-host .slate-maths .katex{ font-size: 1.12em; }
+.slate-editor-host .slate-maths:hover .media-source-toggle{ opacity: 1; }
+.slate-editor-host .cm-slate-maths{ cursor: text; }
+
+/* Heading and block links into this note, and #tags. */
+.slate-editor-host .markdown-body .slate-anchor-link{ border-bottom: 1px dashed var(--accent); }
+.slate-editor-host .slate-tag, .slate-editor-host .cm-slate-tag{
+  display: inline-block; padding: 0 .45em; border-radius: 999px; line-height: 1.45;
+  background: var(--accent-soft); color: var(--accent-strong); font-size: .88em; text-decoration: none;
+}
+.slate-editor-host .markdown-body a.slate-tag:hover{ text-decoration: none; filter: brightness(.97); }
+
+/* Embeds: ![[picture]], ![[video]], ![[sound]], ![[note]], ![[file]]. */
+.slate-editor-host .slate-wiki-embed{ position: relative; margin: 1em 0; }
+.slate-editor-host .slate-wiki-embed img{ margin: 0 auto; }
+.slate-editor-host .markdown-body img.slate-wiki-image[width]{ height: auto; }
+.slate-editor-host .slate-wiki-embed video{ display: block; max-width: 100%; max-height: 72vh; margin: 0 auto; border-radius: 8px; }
+.slate-editor-host .slate-wiki-embed audio{ display: block; width: 100%; max-width: 560px; }
+.slate-editor-host .slate-wiki-embed:hover .media-source-toggle{ opacity: 1; }
+.slate-editor-host .markdown-body img.slate-wiki-image:not([width]){ max-width: 100%; }
+.slate-editor-host .live-inline-image img.slate-wiki-image, .slate-editor-host .markdown-body p img.slate-wiki-image{ display: inline-block; vertical-align: middle; margin: 0 .15em; box-shadow: none; }
+.slate-editor-host .markdown-body .slate-file-embed::before{ content: "📄 "; }
+.slate-editor-host .slate-note-embed{
+  padding: .2em 1em .4em; border: 1px solid var(--border); border-left: 3px solid var(--accent);
+  border-radius: 6px; background: var(--panel);
+}
+.slate-editor-host .slate-note-embed-title{ font-size: .82em; color: var(--text-muted); margin: .3em 0 .1em; }
+.slate-editor-host .slate-note-embed-content > :first-child{ margin-top: .3em; }
+.slate-editor-host .slate-note-embed-content > :last-child{ margin-bottom: .3em; }
+.slate-editor-host .slate-note-embed.is-link-only .slate-note-embed-content{ display: none; }
+.slate-editor-host .slate-note-embed-note{ color: var(--text-muted); font-style: italic; }
+
+/* Document navigation's Footnotes entry. */
+.slate-editor-host .outline-footnotes .outline-title{ font-style: italic; }
+
+@media print{
+  .slate-editor-host .markdown-body mark, .slate-editor-host .slate-callout, .slate-editor-host .slate-tag{
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .slate-editor-host .slate-callout, .slate-editor-host .slate-note-embed, .slate-editor-host .slate-maths-display{ break-inside: avoid; }
+  .slate-editor-host .slate-callout .media-source-toggle, .slate-editor-host .slate-maths .media-source-toggle, .slate-editor-host .slate-wiki-embed .media-source-toggle{ display: none; }
+  .slate-editor-host details.slate-callout > summary::after{ display: none; }
+  .slate-editor-host .slate-footnote-back{ display: none; }
+  .slate-editor-host .slate-footnotes{ break-inside: avoid-page; }
+}

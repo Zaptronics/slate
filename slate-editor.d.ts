@@ -58,6 +58,34 @@ export interface SlateMountOptions {
   languagesUrl?: string;
   /** Answers ```card blocks (0.24.0). */
   cardHost?: SlateCardHost | null;
+  /**
+   * Full URL of maths/maths.js (0.33.0), KaTeX, loaded for $maths$; maths/maths.css is read from
+   * beside it. Default: next to slate.js.
+   */
+  mathsUrl?: string;
+  /** Finds and reads other notes and files for ![[embeds]] (0.33.0). */
+  wikiHost?: SlateWikiHost | null;
+}
+
+/** What an embed's name ends with (0.33.0): a picture, video, sound, PDF, other file, or a note. */
+export type SlateEmbedKind = "image" | "video" | "audio" | "pdf" | "file" | "note";
+
+/**
+ * The host's side of ![[embeds]] (0.33.0). Both are optional and may answer with a promise.
+ * Without resolve, a file is looked for at its name, relative to the page (through resolveUrl);
+ * without read, a note embed is only a link to the note.
+ */
+export interface SlateWikiHost {
+  /** An address Slate can load for a file named in ![[name]], or "" when there is none. */
+  resolve?(name: string, kind: SlateEmbedKind): string | Promise<string>;
+  /** A note's Markdown for ![[note]], or null when the reader can't open it. Give only notes the reader may open. */
+  read?(name: string): string | null | Promise<string | null>;
+}
+
+/** `slate:tag` (0.33.0): a #tag clicked in Preview or Ctrl+clicked in Edit. */
+export interface SlateTagEventDetail {
+  /** The tag without its #, such as "area/home". */
+  tag: string;
 }
 
 /** What a dashboard card asks the host for (0.24.0). */
@@ -139,6 +167,11 @@ export interface SlateOutlineHeading {
 export interface SlateOutline {
   headings: SlateOutlineHeading[];
   completion: SlateCompletionState;
+  /**
+   * The document's footnotes (0.33.0): how many the text refers to, and the zero-based line of the
+   * first definition (or of the first inline note when all are inline); null when there are none.
+   */
+  footnotes: { count: number; line: number } | null;
 }
 
 export interface SlateCompareState {
@@ -417,6 +450,13 @@ export interface SlateEditorApi {
   setCardHost(host: SlateCardHost | null): void;
   /** Asks the host for every card's data again now. */
   refreshCards(): void;
+  /** Finds and reads other notes and files for ![[embeds]]; redraws Preview (0.33.0). */
+  setWikiHost(host: SlateWikiHost | null): Promise<void>;
+  /**
+   * Shows a heading ("#Heading", "#Heading#Subheading") or block ("#^id") of this note in any mode,
+   * as Document Nav does; false when it isn't there. A host calls it after opening [[note#heading]] (0.33.0).
+   */
+  revealAnchor(anchor: string): boolean;
   isDocumentComplete(): boolean;
   getCompletionState(): SlateCompletionState;
   onDocumentComplete(

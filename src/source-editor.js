@@ -15,16 +15,18 @@ import { tags } from '@lezer/highlight';
 import { getChunks, getOriginalDoc, goToNextChunk, goToPreviousChunk, unifiedMergeView } from '@codemirror/merge';
 import { livePreview, livePreviewHighlight, syncLivePreviewFocus } from './live-preview.js';
 import { codeHighlighting, highlightedHtml } from './code-languages.js';
+import { EXTRA_HIGHLIGHTS, markdownExtensions } from './markdown-extras.js';
 
 const programmatic = Annotation.define();
 
 // Markdown with public table, task-list and autolink extensions, straight from the
 // Lezer parser: @codemirror/lang-markdown would also bundle HTML, CSS and JavaScript
-// support for code blocks, about 150 KB more.
+// support for code blocks, about 150 KB more. Obsidian's syntax (0.33.0) comes from
+// markdown-extras.js, which Preview reads the same way.
 const markdownFacet = defineLanguageFacet({ commentTokens: { block: { open: '<!--', close: '-->' } } });
 const markdownLanguage = new Language(
   markdownFacet,
-  markdownParser.configure([Table, TaskList, Autolink, ...edition.parserExtensions, { props: [languageDataProp.add({ Document: markdownFacet })] }]),
+  markdownParser.configure([Table, TaskList, Autolink, ...markdownExtensions, ...edition.parserExtensions, { props: [languageDataProp.add({ Document: markdownFacet })] }]),
   [],
   'markdown',
 );
@@ -126,6 +128,7 @@ const markdownHighlight = HighlightStyle.define([
   { tag: tags.heading, fontWeight: '700', color: 'var(--accent-strong)' },
   { tag: tags.strong, fontWeight: '700' },
   { tag: tags.emphasis, fontStyle: 'italic' },
+  ...EXTRA_HIGHLIGHTS,
   ...edition.highlights,
   { tag: tags.link, color: 'var(--accent)' },
   { tag: tags.url, color: 'var(--accent)', textDecoration: 'underline' },

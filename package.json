@@ -1,16 +1,17 @@
 {
   "name": "slate-markdown-editor",
   "private": true,
-  "version": "0.32.0",
+  "version": "0.33.0",
   "description": "Slate Markdown editor component. src/ is bundled with CodeMirror into slate.js.",
   "scripts": {
-    "build": "npm run build:slate && npm run build:mermaid && npm run build:charts && npm run build:languages",
+    "build": "npm run build:slate && npm run build:mermaid && npm run build:charts && npm run build:languages && npm run build:maths",
     "build:slate": "esbuild src/slate.js --bundle --format=iife --target=es2020 --minify --legal-comments=eof --banner:js=\"/* Slate Markdown Editor. Built from src/ by npm run build: edit src/, not this file. */\" --outfile=slate.js",
     "build:mermaid": "node -e \"require('fs').rmSync('mermaid',{recursive:true,force:true})\" && esbuild src/mermaid-entry.js --bundle --format=esm --splitting --target=es2020 --minify --legal-comments=eof --outdir=mermaid --entry-names=mermaid --chunk-names=chunks/[name]-[hash]",
     "build:dev": "esbuild src/slate.js --bundle --format=iife --target=es2020 --sourcemap=inline --outfile=slate.js",
     "watch": "esbuild src/slate.js --bundle --format=iife --target=es2020 --sourcemap=inline --outfile=slate.js --watch",
     "build:charts": "node -e \"require('fs').rmSync('charts',{recursive:true,force:true})\" && esbuild src/charts-entry.js --bundle --format=esm --target=es2020 --minify --legal-comments=eof --outfile=charts/charts.js",
-    "build:languages": "node scripts/build-languages.mjs"
+    "build:languages": "node scripts/build-languages.mjs",
+    "build:maths": "node scripts/build-maths.mjs"
   },
   "dependencies": {
     "@codemirror/collab": "^6.1.1",
@@ -23,6 +24,7 @@
     "@lezer/highlight": "^1.2.0",
     "@lezer/markdown": "^1.8.0",
     "chart.js": "4.5.1",
+    "katex": "^0.16.47",
     "mermaid": "12.1.0"
   },
   "devDependencies": {

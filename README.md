@@ -1,4 +1,4 @@
-# Slate Markdown Editor Components — 0.24.0
+# Slate Markdown Editor Components — 0.33.0
 
 This project is the reusable Slate Markdown editor extracted from the current Wire integration.
 
@@ -8,12 +8,14 @@ Edit and Source are one [CodeMirror 6](https://codemirror.net/) editor: Source s
 
 ## What is included
 
-- `slate.js` — complete Slate 0.24.0 editor/component, built from `src/` (don't edit it by hand).
+- `slate.js` — complete Slate 0.33.0 editor/component, built from `src/` (don't edit it by hand).
 - `src/slate.js` — the editor source; `src/source-editor.js` — the CodeMirror editor behind Edit and Source; `src/live-preview.js` — Edit mode's Live Preview drawing; `src/changes.js` — the block and word comparison behind Show Changes; `src/forms.js` — form templates: fields, answer checks and fill mode's text.
 - `slate.css` — generic scoped component styling.
 - `mermaid/` — [Mermaid](https://mermaid.js.org/) for diagrams, built from `src/mermaid-entry.js`: `mermaid.js` plus a chunk per diagram type. Hosts copy the folder next to `slate.js`; it is loaded only when a document has a diagram (see **Diagrams**).
 - `charts/charts.js` — [Chart.js](https://www.chartjs.org/) 4.5.1 for dashboard cards, built from `src/charts-entry.js`. Hosts copy the folder next to `slate.js`; it is loaded only when a page has a pie, bar or line card (see **Dashboard cards**).
 - `src/cards.js` — dashboard cards: reading a ```` ```card ```` block, its `show-if` conditions, number formats and table sorting.
+- `src/markdown-extras.js` — Obsidian Markdown (0.33.0): the rules for callouts, highlights, comments, footnotes, maths, tags, block IDs, wiki links and embeds, shared by Edit's parser, Preview and the HTML Slate makes for cards and quotes.
+- `maths/` — [KaTeX](https://katex.org/) 0.16 for maths, built from `src/maths-entry.js`: `maths.js` and `maths.css` (its fonts inside it). Hosts copy the folder next to `slate.js`; it is loaded only when a document has maths (see **Obsidian Markdown**).
 - `themes/green.css` — the current Wire light-theme overrides (green and gold), kept separately so the component can be reused elsewhere without forcing that branding.
 - `slate-editor.d.ts` — TypeScript declarations for the host API.
 - `index.html` — standalone persistent editor using the green theme.
@@ -28,13 +30,13 @@ Edit and Source are one [CodeMirror 6](https://codemirror.net/) editor: Source s
 
 ```powershell
 npm install
-npm run build        # minified slate.js, mermaid/, charts/ and languages/, as committed and shipped
+npm run build        # minified slate.js, mermaid/, charts/, languages/ and maths/, as committed and shipped
 npm run build:dev    # readable slate.js with an inline source map, for debugging
 npm run watch        # rebuild on every change while developing
 ```
 
-Commit the rebuilt `slate.js` (and `mermaid/` or `languages/` when they change) with the source change, so hosts can keep copying the files.
-`npm run build:slate`, `npm run build:mermaid`, `npm run build:charts` and `npm run build:languages` build one of them.
+Commit the rebuilt `slate.js` (and `mermaid/`, `languages/` or `maths/` when they change) with the source change, so hosts can keep copying the files.
+`npm run build:slate`, `npm run build:mermaid`, `npm run build:charts`, `npm run build:languages` and `npm run build:maths` build one of them.
 
 ## Run the standalone editor
 
@@ -111,6 +113,8 @@ const editor = await window.SlateMarkdownEditor.mount(host, {
   diagramsUrl: '',              // where mermaid/mermaid.js is; default: next to slate.js
   chartsUrl: '',                // where charts/charts.js is; default: next to slate.js
   languagesUrl: '',             // where languages/languages.js is; default: next to slate.js
+  mathsUrl: '',                 // where maths/maths.js is; default: next to slate.js (0.33.0)
+  wikiHost: null,               // finds and reads other notes for embeds (see Obsidian Markdown)
   cardHost: null,               // answers dashboard cards (see Dashboard cards)
 });
 ```
@@ -197,6 +201,30 @@ editor.setCardHost({
 
 Paths Slate gives `read`, `notices`, `acknowledge` and `submit` are the card's `source`, relative to the dashboard, so the host resolves them (and sends the dashboard's path as the query's `base` to Metatrash); `open` gets a row's file as the query answered it, relative to the space. Without a host a card says that its data shows in Slate Viewer. A `form` card shows a notice (a `.md` file with no fields) with an Acknowledge button, or a form filled in on the card and sent with `submit`; `@done` is true once the viewer has done it. Cards refresh every minute while the page is visible and when the window regains focus; `refreshCards()` asks again now. Pie, bar and line charts load `charts/charts.js` (Chart.js, about 180 KB) from next to `slate.js`, or from `chartsUrl`. Chart colours are `--slate-chart-1` to `--slate-chart-8`, which a host's stylesheet can override. A card with a mistake shows the message above its source. `test/cards-check.mjs` checks all of this in a browser.
 
+### Obsidian Markdown (0.33.0)
+
+Slate reads the Markdown Obsidian writes, so notes from an Obsidian vault look the same here. Preview, Edit, Source and printing all follow one set of rules (`src/markdown-extras.js`); the look is Slate's own.
+
+- **Callouts**: a quote whose first line is `[!type]`, with an optional title after it. `note`, `abstract` (`summary`, `tldr`), `info`, `todo`, `tip` (`hint`), `important`, `success` (`check`, `done`), `question` (`help`, `faq`), `warning` (`attention`), `caution`, `failure` (`fail`, `missing`), `danger` (`error`), `bug`, `example` and `quote` (`cite`), in any case, so GitHub's `> [!NOTE]` works too. An unknown type looks like a note. `[!tip]-` starts folded and `[!tip]+` starts open but can be folded; folded callouts print open. Each kind has one colour (`--slate-callout-<kind>`, per theme, which a host can override) and an icon. In Edit a callout is a block like a table: click it, or its ✎, for its text.
+- **Highlights** `==text==` and **strikethrough** `~~text~~`, with toolbar buttons.
+- **Comments** `%%like this%%`, or `%%` lines around several lines: shown dimmed in Edit and Source, never in Preview or print.
+- **Footnotes**: `[^1]` or `[^name]` with a definition line `[^name]: text` (lines indented under it, or carrying on its paragraph, belong to it), and inline `^[text]`. They are numbered in the order the text mentions them, as in Obsidian and on GitHub; a mention with no definition stays text. Preview lists them at the end, each with ↩ back to the text; clicking a number goes to its note. Document Nav has a Footnotes entry, and `getOutline().footnotes` is `{ count, line }` (`line`: where the first definition is written, or the first inline note when all are inline), or `null` when there are none.
+- **Maths** with [KaTeX](https://katex.org/): `$…$` in a line and `$$…$$` displayed, by Pandoc's rules, so `$5 and $10` stays money. KaTeX is not in `slate.js`: the first note with maths loads `maths/maths.js` and `maths/maths.css` from next to `slate.js` (or `mathsUrl`); the fonts are inside the stylesheet, so a page needs `font-src data:` in its Content-Security-Policy and `style-src-attr 'unsafe-inline'` for KaTeX's sizes. KaTeX runs with `trust: false`, so `\href` and the like draw nothing that runs.
+- **Tags** `#tag` and `#area/home` (letters, digits, `_`, `-` and `/`, not only digits) are drawn as tags. Clicking one in Preview, or Ctrl+clicking one in Edit, fires `slate:tag`.
+- **Links to a heading or block**: `[[note#heading]]`, `[[note#heading#subheading]]` and `[[note#^id]]`, where a line ending in ` ^id` names its block. Without an alias they show as "note › heading". They stay `.wiki-link` elements with `data-note-name` (the note's name, without the anchor) and `data-anchor` (`#heading` or `#^id`), so the host opens the note and then calls `revealAnchor(anchor)`. `[[#heading]]` and `[[#^id]]` link inside the note: they are `.slate-anchor-link` elements, and Slate follows them itself.
+- **Embeds**: `![[picture.png|300]]` (or `|300x200`) shows a picture, `![[clip.mp4]]` a video, `![[song.mp3]]` audio, `![[file.pdf]]` and other files a link, and `![[note]]`, `![[note#heading]]` or `![[note#^id]]` that note or part of it in a box. Slate asks the host's `wikiHost` for them (below). Without one a picture or file is looked for at its name, relative to the page (through `resolveUrl`), and a note embed is a link to the note. Notes embedded in each other stop after three levels or when one comes round again.
+
+`wikiHost` (a mount option, or `setWikiHost(host)` later) finds other notes and files for embeds. Both functions are optional and may return promises:
+
+```javascript
+editor.setWikiHost({
+  resolve(name, kind) { /* kind: image | video | audio | pdf | file | note -> an address Slate can load, or '' when there is none */ },
+  read(name) { /* the note's Markdown, or null when the reader can't open it */ },
+});
+```
+
+Give `read` only notes the reader may open: an embed shows whatever it returns. Slate shows "Can't show" for a file without an address and "This note can't be shown." when `read` gives nothing.
+
 ### `outlinePanel`
 
 `true` (default) shows Slate's own document navigation panel and its gutter button. Set it to `false` when the host draws the outline itself: the panel and gutter are hidden, and the host builds its own from `getOutline()` and the `slate:outline` event, calling `revealLine(line)` when a heading is clicked. `outlineOpen`, `setOutlineOpen()` and Ctrl+Shift+O still track whether the outline should be shown, and `slate:outline-toggle` reports changes.
@@ -258,7 +286,7 @@ getCodeLanguage()       // the language colouring a code file, such as "Python",
 setAttachmentHandler(handler | null)
 isOutlineOpen()
 setOutlineOpen(boolean)
-getOutline()            // { headings: [{ id, level, line, title, checked, total, children }], completion }
+getOutline()            // { headings: [{ id, level, line, title, checked, total, children }], completion, footnotes: { count, line } | null }
 revealLine(line)        // scroll to (or, in Source, select) a zero-based Markdown line
 getTopLine()            // zero-based Markdown line at the top of the view, in any mode
 selectSourceRange(start, end?, { focus? })  // Edit and Source: select offsets into getMarkdown() and scroll them to the middle
@@ -275,6 +303,8 @@ isShowingChanges()
 getChangesState()       // { showing, label, toLabel, changes }
 setChangesToggle(handler | null)  // a "± Changes" toolbar toggle; on calls handler, which calls showChanges()
 setCardHost(host | null)          // answers dashboard cards (see Dashboard cards)
+setWikiHost(host | null)          // finds and reads other notes for embeds (0.33.0, see Obsidian Markdown)
+revealAnchor('#heading' | '#^id') // show a heading or block of this note, in any mode; false if it isn't there (0.33.0)
 refreshCards()                    // ask the host for every card's data again now
 isDocumentComplete()
 getCompletionState()
@@ -409,6 +439,16 @@ host.addEventListener('slate:fill-end', event => {
 });
 ```
 
+### Tag clicked (0.33.0)
+
+A `#tag` clicked in Preview, or Ctrl+clicked in Edit; the host may search for it:
+
+```javascript
+host.addEventListener('slate:tag', event => {
+  searchFor(`#${event.detail.tag}`); // tag without the #, such as "area/home"
+});
+```
+
 ### Ready
 
 ```javascript
@@ -507,7 +547,7 @@ This is intentional: host applications mount one component rather than recreatin
 
 - Obsidian-style Live Preview with marker reveal while editing (on CodeMirror since 0.11.0, sharing Source's undo history).
 - Edit, Preview and Source modes.
-- Formatting controls for bold, italic, strike, headings, blockquote, inline/code block, links, wiki links, tasks and video syntax.
+- Formatting controls for bold, italic, strike, highlight, headings, blockquote, inline/code block, links, wiki links, tasks and video syntax.
 - Headings through level six.
 - Nested document outline generated from headings.
 - Section and whole-document checklist completion state.
@@ -528,7 +568,7 @@ This is intentional: host applications mount one component rather than recreatin
 - One Slate editor instance per page in 0.19.5.
 - Edit draws headings written with `#` only; a line of `---` under text shows as a rule, matching Preview.
 - The built-in Markdown parser covers the Markdown used by Slate/Wire but is not a complete CommonMark implementation.
-- Wiki links render but Slate does not provide a note collection/router itself.
+- Wiki links render but Slate does not provide a note collection/router itself: the host opens other notes, and answers embeds through `wikiHost`.
 - Remote video providers may load their official browser APIs when needed.
 
 ## How Metatrash, Slate and Slate Viewer fit together

@@ -5,6 +5,12 @@ import { markWordChanges, planChanges } from './changes.js';
 import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, gridPage, gridValues, parseCard, sortRows, sqlCardResult } from './cards.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
 import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText, splitFrontMatter } from './forms.js';
+import {
+  CALLOUT_KINDS, INLINE_FORMATS, blockIdOf, commentAt, commentBlockEnd, footnoteDefinition, footnoteDefinitionEnd, footnoteKey,
+  footnoteRefAt, forEachTextLine, headingKey, headingSlug, inlineFootnoteAt, isCalloutStart, mathsAt, mathsBlockEnd, mathsBlockTex,
+  opensCommentBlock, opensMathsBlock, parseCallout, parseEmbed, parseWikiTarget, replaceLineFootnotes, scanFootnotes, standaloneEmbed,
+  stripTextComments, tagAt,
+} from './markdown-extras.js';
 
 (() => {
   'use strict';
@@ -12,7 +18,7 @@ import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFo
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.32.0';
+  const APP_VERSION = '0.33.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -28,6 +34,8 @@ import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFo
         <div id="formatControls" class="format-controls" aria-label="Markdown formatting">
           <button type="button" data-format="bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
           <button type="button" data-format="italic" title="Italic (Ctrl+I)"><em>I</em></button>
+          <button type="button" data-format="strike" title="Strikethrough"><s>S</s></button>
+          <button type="button" data-format="highlight" title="Highlight"><mark>H</mark></button>
           ${edition.toolbar}
           <span class="toolbar-separator"></span>
           <button type="button" data-format="heading" title="Heading">H</button>
@@ -197,6 +205,9 @@ import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFo
     resolveUrl: null,
     diagramsUrl: '',
     languagesUrl: '',
+    // Obsidian Markdown (0.33.0): where maths/ is, and the host that finds ![[embedded]] files.
+    mathsUrl: '',
+    wikiHost: null,
     outlinePanel: true,
     compare: null,
     changes: null,
@@ -276,7 +287,9 @@ import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFo
     state.diagramsUrl = typeof options.diagramsUrl === 'string' ? options.diagramsUrl : '';
     state.chartsUrl = typeof options.chartsUrl === 'string' ? options.chartsUrl : '';
     state.languagesUrl = typeof options.languagesUrl === 'string' ? options.languagesUrl : '';
+    state.mathsUrl = typeof options.mathsUrl === 'string' ? options.mathsUrl : '';
     if (options.cardHost) setCardHost(options.cardHost);
+    if (options.wikiHost) setWikiHost(options.wikiHost);
 
     const requestedMode = normaliseWorkspaceMode(
       options.workspaceMode ?? readSetting('slate.workspaceMode') ?? 'edit'
@@ -378,6 +391,10 @@ import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFo
         destroyBlock: dom => destroyMediaPlayers(dom),
         renderInlineImage: renderInlineImageWidget,
         linkAttributes: liveLinkAttributes,
+        renderMaths: element => drawMaths(element),
+        renderEmbedInline: renderInlineEmbedWidget,
+        revealAnchor: anchor => revealAnchor(anchor),
+        onTag: tag => dispatchEditorEvent('slate:tag', { tag }),
       },
       domEventHandlers: {
         paste(event) {
@@ -695,17 +712,27 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     const fragment = document.createDocumentFragment();
 
     const content = ensureTrailingBlankLine(note.content || '');
-    splitMarkdownIntoLiveBlocks(content).forEach(source => {
-      fragment.appendChild(createLiveBlock(source));
+    // Footnotes (0.33.0) are numbered as the blocks are drawn, then listed at the end.
+    const footnotes = footnoteNumbering(content);
+    withFootnotes(footnotes, () => {
+      splitMarkdownIntoLiveBlocks(content).forEach(source => {
+        fragment.appendChild(createLiveBlock(source));
+      });
     });
 
     el.previewPane.replaceChildren(fragment);
     showFrontMatterTitle(el.previewPane, content);
+    hydrateObsidian(el.previewPane);
     hydrateDiagrams(el.previewPane);
     hydrateCode(el.previewPane);
     hydrateEmbeds(el.previewPane);
     hydrateCards(el.previewPane);
     ensureTrailingLiveBlankBlock();
+    const notesSection = footnotesSection(footnotes);
+    if (notesSection) {
+      el.previewPane.appendChild(notesSection);
+      hydrateObsidian(notesSection);
+    }
     await hydrateAttachments();
     if (generation !== state.liveRenderGeneration) return;
     hydrateWikiLinks();
@@ -747,6 +774,28 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
           index = end + 1;
           continue;
         }
+      }
+
+      // Obsidian Markdown (0.33.0): a %% comment over several lines is one block, hidden like an
+      // HTML comment; $$ maths over several lines is one block; a footnote definition (with the
+      // lines that carry it on) is one block, hidden where it stands and listed at the end.
+      if (opensCommentBlock(line)) {
+        const end = commentBlockEnd(lines, index);
+        blocks.push(lines.slice(index, end + 1).join('\n'));
+        index = end + 1;
+        continue;
+      }
+      if (opensMathsBlock(line)) {
+        const end = mathsBlockEnd(lines, index);
+        blocks.push(lines.slice(index, end + 1).join('\n'));
+        index = end + 1;
+        continue;
+      }
+      if (footnoteDefinition(line)) {
+        const end = footnoteDefinitionEnd(lines, index);
+        blocks.push(lines.slice(index, end + 1).join('\n'));
+        index = end + 1;
+        continue;
       }
 
       // An HTML comment over several lines is one block, hidden in Preview (see isCommentBlock).
@@ -832,6 +881,13 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       return;
     }
 
+    // A footnote definition (0.33.0) shows in the footnotes at the end, not where it stands.
+    if (footnoteDefinition(source)) {
+      block.classList.add('is-footnote-definition');
+      block.dataset.liveMode = 'footnote';
+      return;
+    }
+
     // Even a one-line quote uses the block renderer: nested quotes and quoted
     // lists/headings must use the same structure as a multi-paragraph quote.
     if (/^\s*>/.test(source)) {
@@ -849,7 +905,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
   // HTML comments (<!-- … -->) are notes for whoever edits the file, such as a template's
   // instructions: Preview hides them, as GitHub and Obsidian do; Edit and Source show them.
   function isCommentBlock(source) {
-    return /^\s*<!--/.test(source) && !stripComments(source).trim();
+    if (/^\s*%%/.test(source)) return !stripComments(stripTextComments(source)).trim();
+    return /^\s*<!--/.test(source) && !stripTextComments(stripComments(source)).trim();
   }
 
   // Front matter holds settings for tools (a form's title, a policy's version), not reading:
@@ -897,6 +954,33 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
 
   function renderSourcePreservingBlock(block, source) {
     if (source.includes('\n')) return false;
+
+    // A block ID at the end of the line (0.33.0) names the block for [[note#^id]] links: kept as
+    // a hidden marker, so the text maps to its source as before.
+    const blockId = blockIdOf(source);
+    if (blockId && blockId.start > 0 && source.slice(0, blockId.start).trim()) {
+      block.dataset.blockId = blockId.id;
+      const rendered = renderSourcePreservingBlock(block, source.slice(0, blockId.start));
+      const target = block.querySelector('.live-line-content') || block.lastElementChild;
+      target?.appendChild(createMarkdownMarker(source.slice(blockId.start)));
+      return rendered;
+    }
+    if (blockId) {
+      // Only the ID: it names the block above it (a list, quote or table), and shows nothing.
+      block.classList.add('is-block-id');
+      block.dataset.blockId = blockId.id;
+      block.appendChild(createMarkdownMarker(source));
+      return true;
+    }
+
+    // ![[name]] on a line of its own (0.33.0): a picture, video, sound, PDF or note, shown here.
+    const embed = standaloneEmbed(source);
+    if (embed) {
+      block.classList.add('is-wiki-embed');
+      block.dataset.liveMode = 'raw';
+      block.innerHTML = wikiEmbedHtml(embed);
+      return true;
+    }
 
     const video = parseStandaloneVideo(source);
     if (video) {
@@ -1025,6 +1109,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     const char = source[index];
     return (char === '<' && source.startsWith('<!--', index)) || (char === '<' && /^<\/?[a-z]+\s*\/?>/i.test(source.slice(index, index + 64))) || char === '`' || char === '*' || char === '_' || char === '~' || char === '[' || char === '!'
       || (char === '<' && /^<(?:https?|mailto):[^\s<>]+>/i.test(source.slice(index, index + 2048)))
+      // Obsidian Markdown (0.33.0): ==highlights==, %%comments%%, $maths$, ^[footnotes], #tags.
+      || char === '=' || char === '%' || char === '$' || char === '^' || char === '#'
       || bareUrlAt(source, index) !== null;
   }
 
@@ -1058,6 +1144,69 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       const close = source.indexOf('-->', index + 4);
       const end = close === -1 ? source.length : close + 3;
       return { node: createMarkdownMarker(source.slice(index, end)), end };
+    }
+
+    // ---- Obsidian Markdown (0.33.0, see markdown-extras.js) ----
+    // %%comment%%: hidden in Preview, like an HTML comment.
+    const comment = commentAt(source, index);
+    if (comment) return { node: createMarkdownMarker(source.slice(index, comment.end)), end: comment.end };
+
+    // $maths$ and $$maths$$, drawn by KaTeX once it loads.
+    const maths = mathsAt(source, index);
+    if (maths) {
+      const wrapper = document.createElement('span');
+      wrapper.className = 'md-inline-element';
+      const delimiter = maths.display ? '$$' : '$';
+      setMarkdownRange(wrapper, 'maths', baseOffset + index, baseOffset + maths.end, baseOffset + index + delimiter.length, baseOffset + maths.end - delimiter.length);
+      wrapper.appendChild(createMarkdownMarker(source.slice(index, maths.end)));
+      wrapper.appendChild(createMathsElement(maths.tex, maths.display));
+      return { node: wrapper, end: maths.end };
+    }
+
+    // Footnotes: [^label] (a reference to a definition) and ^[text] (the note itself).
+    const footnoteRef = footnoteRefAt(source, index);
+    const inlineNote = footnoteRef ? null : inlineFootnoteAt(source, index);
+    if (footnoteRef || inlineNote) {
+      const end = (footnoteRef || inlineNote).end;
+      const number = footnoteRef ? footnoteNumber(footnoteRef.label) : footnoteInline(inlineNote.text);
+      if (number) {
+        const wrapper = document.createElement('span');
+        wrapper.className = 'md-inline-element';
+        setMarkdownRange(wrapper, 'footnote', baseOffset + index, baseOffset + end, baseOffset + index, baseOffset + end);
+        wrapper.appendChild(createMarkdownMarker(source.slice(index, end)));
+        const holder = document.createElement('span');
+        holder.innerHTML = footnoteRefHtml(number);
+        wrapper.appendChild(holder.firstChild);
+        return { node: wrapper, end };
+      }
+    }
+
+    // ![[name]] in a line of text: a picture where it stands; anything else, a link to it.
+    if (rest.startsWith('![[')) {
+      const close = source.indexOf(']]', index + 3);
+      if (close !== -1 && !source.slice(index + 3, close).includes('\n')) {
+        const embed = parseEmbed(source.slice(index + 3, close));
+        const wrapper = document.createElement('span');
+        wrapper.className = 'md-inline-element';
+        setMarkdownRange(wrapper, 'embed', baseOffset + index, baseOffset + close + 2, baseOffset + index + 3, baseOffset + close);
+        wrapper.appendChild(createMarkdownMarker(source.slice(index, close + 2)));
+        const holder = document.createElement('span');
+        holder.innerHTML = embed.kind === 'image' ? wikiEmbedHtml(embed, { inline: true }) : wikiLinkHtml(embed, escapeHtml(embed.display));
+        wrapper.append(...holder.childNodes);
+        return { node: wrapper, end: close + 2 };
+      }
+    }
+
+    // #tag: a host may search for it (slate:tag).
+    const tag = insideLink ? null : tagAt(source, index);
+    if (tag) {
+      const wrapper = document.createElement('a');
+      wrapper.href = '#';
+      wrapper.className = 'slate-tag md-inline-element';
+      wrapper.dataset.tag = tag.tag;
+      setMarkdownRange(wrapper, 'tag', baseOffset + index, baseOffset + tag.end, baseOffset + index, baseOffset + tag.end);
+      wrapper.appendChild(createEditableTextNode(source.slice(index, tag.end)));
+      return { node: wrapper, end: tag.end };
     }
 
     // A few plain HTML tags (see INLINE_HTML_TAGS): <br>, or a tag with its closing tag later in the line.
@@ -1109,16 +1258,23 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       if (close !== -1) {
         const inner = source.slice(index + 2, close);
         const pipe = inner.indexOf('|');
-        const rawTarget = pipe === -1 ? inner : inner.slice(0, pipe);
-        const noteName = rawTarget.trim();
-        const display = pipe === -1 ? inner : inner.slice(pipe + 1);
+        // [[note#heading]], [[#heading]] in this note and [[note#^id]] (0.33.0): the note opens at
+        // the anchor (data-anchor; see revealAnchor), shown as "note › heading" without an alias.
+        const link = parseWikiTarget(inner);
         const wrapper = document.createElement('a');
         wrapper.href = '#';
-        wrapper.className = 'wiki-link md-inline-element';
-        wrapper.dataset.noteName = noteName;
+        if (link.name) {
+          wrapper.className = 'wiki-link md-inline-element';
+          wrapper.dataset.noteName = link.name;
+        } else {
+          wrapper.className = 'slate-anchor-link md-inline-element';
+          wrapper.title = `[[${link.target}]]`;
+        }
+        if (link.anchor) wrapper.dataset.anchor = link.anchor;
+        const shown = pipe !== -1 && link.alias.trim() ? inner.slice(pipe + 1) : link.anchor ? link.display : inner;
         setMarkdownRange(wrapper, 'wikilink', baseOffset + index, baseOffset + close + 2, baseOffset + index + 2, baseOffset + close);
-        wrapper.appendChild(createMarkdownMarker(pipe === -1 ? '[[' : `[[${inner.slice(0, pipe + 1)}`));
-        wrapper.appendChild(createEditableTextNode(display));
+        wrapper.appendChild(createMarkdownMarker(shown === inner ? '[[' : `[[${inner.slice(0, pipe === -1 ? inner.length : pipe + 1)}`));
+        wrapper.appendChild(createEditableTextNode(shown));
         wrapper.appendChild(createMarkdownMarker(']]'));
         return { node: wrapper, end: close + 2 };
       }
@@ -1198,15 +1354,17 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
 
     // A long run (a form's ______ blank, a **** divider) is text, not empty emphasis.
     const runChar = rest[0];
-    if (runChar === '_' || runChar === '*' || runChar === '~') {
+    if (runChar === '_' || runChar === '*' || runChar === '~' || runChar === '=') {
       let run = 1;
       while (rest[run] === runChar) run += 1;
       if (run >= (runChar === '*' ? 4 : 3)) return { node: createEditableTextNode(rest.slice(0, run)), end: index + run };
     }
     const emphasised = text => text.trim() !== '' && !/^\s|\s$/.test(text);
 
-    for (const [delimiter, tagName, kind] of [['**', 'strong', 'bold'], ['__', 'strong', 'bold'], ...edition.inlineFormats]) {
+    for (const [delimiter, tagName, kind] of [['**', 'strong', 'bold'], ['__', 'strong', 'bold'], ...INLINE_FORMATS, ...edition.inlineFormats]) {
       if (!rest.startsWith(delimiter)) continue;
+      // ==x== and ~~x~~ (0.33.0) are not part of a longer run such as === or ~~~.
+      if ((delimiter === '==' || delimiter === '~~') && (rest[2] === delimiter[0] || source[index - 1] === delimiter[0])) continue;
       const close = source.indexOf(delimiter, index + delimiter.length);
       if (close === -1 || !emphasised(source.slice(index + delimiter.length, close))) continue;
       const wrapper = document.createElement(tagName);
@@ -1794,6 +1952,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     const blocks = [];
     let inFence = null;
     let start = 0;
+    // Footnote numbers for tables and callouts drawn here (0.33.0).
+    const footnotes = scanFootnotes(markdown);
     // Front matter (0.28.0): one quiet "Properties" line until the cursor goes into it.
     if (lines[0]?.trimEnd() === '---') {
       const end = lines.findIndex((line, i) => i > 0 && (line.trimEnd() === '---' || line.trimEnd() === '...'));
@@ -1841,15 +2001,39 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
         continue;
       }
 
+      // Obsidian Markdown (0.33.0): a %% comment is text to edit (dimmed), never a block; $$ maths
+      // (closed) and callouts are drawn as blocks; so is ![[name]] on a line of its own.
+      if (opensCommentBlock(line)) {
+        index = commentBlockEnd(lines, index);
+        continue;
+      }
+      if (opensMathsBlock(line)) {
+        const last = mathsBlockEnd(lines, index);
+        const closed = opensMathsBlock(line).closed || (last > index && /\$\$[ \t]*$/.test(lines[last]));
+        if (closed) {
+          blocks.push({ type: 'maths', fromLine: index, toLine: last, source: lines.slice(index, last + 1).join('\n') });
+          index = last;
+          continue;
+        }
+      }
+      if (isCalloutStart(line)) {
+        let last = index;
+        while (last + 1 < lines.length && /^\s*>/.test(lines[last + 1])) last += 1;
+        blocks.push({ type: 'callout', fromLine: index, toLine: last, source: lines.slice(index, last + 1).join('\n'), footnotes });
+        index = last;
+        continue;
+      }
+
       if (isTableStart(lines, index)) {
         let last = index + 1;
         while (last + 1 < lines.length && lines[last + 1].trim() && lines[last + 1].includes('|')) last += 1;
-        blocks.push({ type: 'table', fromLine: index, toLine: last, source: lines.slice(index, last + 1).join('\n') });
+        blocks.push({ type: 'table', fromLine: index, toLine: last, source: lines.slice(index, last + 1).join('\n'), footnotes });
         index = last;
         continue;
       }
       if (parseStandaloneVideo(line)) blocks.push({ type: 'video', fromLine: index, toLine: index, source: line });
       else if (parseStandaloneImage(line)) blocks.push({ type: 'image', fromLine: index, toLine: index, source: line });
+      else if (standaloneEmbed(line)) blocks.push({ type: 'wikiembed', fromLine: index, toLine: index, source: line });
     }
     return groupCards(blocks, lines);
   }
@@ -1900,7 +2084,42 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       return element;
     } else if (block.type === 'table') {
       element.classList.add('cm-slate-table', 'markdown-body');
+      element.innerHTML = withFootnotes(fixedFootnotes(block.footnotes), () => renderMarkdown(block.source));
+      hydrateObsidian(element);
+    } else if (block.type === 'callout') {
+      // A callout (0.33.0): drawn until the cursor goes into it, then its text shows to edit.
+      element.classList.add('cm-slate-callout', 'markdown-body');
+      element.innerHTML = withFootnotes(fixedFootnotes(block.footnotes), () => renderMarkdown(block.source));
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'media-source-toggle callout-source-toggle';
+      toggle.title = 'Edit the callout';
+      toggle.setAttribute('aria-label', toggle.title);
+      element.querySelector('.slate-callout')?.prepend(toggle);
+      hydrateObsidian(element);
+      hydrateDiagrams(element);
+      hydrateCode(element);
+    } else if (block.type === 'maths') {
+      element.classList.add('cm-slate-maths', 'markdown-body');
       element.innerHTML = renderMarkdown(block.source);
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'media-source-toggle maths-source-toggle';
+      toggle.title = 'Edit the maths';
+      toggle.setAttribute('aria-label', toggle.title);
+      toggle.dataset.lineOffset = block.toLine > block.fromLine ? '1' : '0';
+      element.querySelector('.slate-maths')?.prepend(toggle);
+      hydrateObsidian(element);
+    } else if (block.type === 'wikiembed') {
+      element.classList.add('cm-slate-wikiembed', 'markdown-body');
+      element.innerHTML = wikiEmbedHtml(standaloneEmbed(block.source));
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'media-source-toggle embed-source-toggle';
+      toggle.title = 'Edit the embed';
+      toggle.setAttribute('aria-label', toggle.title);
+      element.firstElementChild?.prepend(toggle);
+      hydrateObsidian(element);
     } else if (block.type === 'diagram') {
       element.classList.add('cm-slate-diagram');
       element.innerHTML = renderMarkdown(block.source);
@@ -1964,6 +2183,15 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     wrapper.className = 'live-inline-image';
     wrapper.appendChild(createRenderedImage(alt, url, title));
     hydrateAttachments(wrapper);
+    return wrapper;
+  }
+
+  /** A picture embedded in a line of text with ![[name]] (0.33.0), for Edit. */
+  function renderInlineEmbedWidget(inner) {
+    const wrapper = document.createElement('span');
+    wrapper.className = 'live-inline-image';
+    wrapper.innerHTML = wikiEmbedHtml(parseEmbed(inner), { inline: true });
+    hydrateObsidian(wrapper);
     return wrapper;
   }
 
@@ -2127,8 +2355,15 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     const content = document.createElement('div');
     content.className = 'slate-card-markdown markdown-body';
     // A card's text can't hold another card.
-    content.innerHTML = renderMarkdown(String(text).replace(/^```\s*card\b/gim, '```text'));
+    const markdown = String(text).replace(/^```\s*card\b/gim, '```text');
+    // Its footnotes (0.33.0) are its own: numbered from 1 and listed at the end of the card.
+    const footnotes = footnoteNumbering(markdown);
+    content.innerHTML = withFootnotes(footnotes, () => renderMarkdown(markdown));
+    content.dataset.footnoteScope = 'card';
+    const notesSection = footnotesSection(footnotes);
+    if (notesSection) content.appendChild(notesSection);
     body.replaceChildren(content);
+    hydrateObsidian(content);
     hydrateDiagrams(content);
     hydrateCode(content);
     hydrateEmbeds(content);
@@ -2675,6 +2910,495 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     }
   }
 
+  // ---- Obsidian Markdown (0.33.0) -------------------------------------------------------------
+  // Callouts, footnotes, maths, embeds, heading and block links and tags. The syntax is read in
+  // markdown-extras.js, the same way for Edit, Source and Preview; here it is drawn. Maths comes
+  // from maths/ next to slate.js (KaTeX), loaded the first time a document has some.
+
+  // Callout icons: Slate's own line drawings (24 x 24, in the callout's colour).
+  const CALLOUT_ICONS = {
+    note: 'M4 20h4L19 9l-4-4L4 16z M14 6l4 4',
+    abstract: 'M8 4h8v3H8z M7 5.5H5V21h14V5.5h-2 M9 12h6 M9 16h4',
+    info: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 11v6 M12 7.5h.01',
+    todo: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M8 12.5l2.8 2.8L16 9.5',
+    tip: 'M9 18h6 M10 21h4 M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z',
+    important: 'M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6l-5.4 2.9 1.2-6-4.5-4.2 6.1-.7z',
+    success: 'M5 12.5l4.5 4.5L19 7.5',
+    question: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-.6.3-1 .9-1 1.6v.6 M12 17h.01',
+    warning: 'M12 4L2.5 20h19z M12 10v4.5 M12 17.5h.01',
+    caution: 'M8.5 3h7L21 8.5v7L15.5 21h-7L3 15.5v-7z M12 8v5 M12 16.5h.01',
+    failure: 'M6 6l12 12 M18 6L6 18',
+    danger: 'M13 2L4 14h7l-1 8 9-12h-7z',
+    bug: 'M8 10a4 4 0 0 1 8 0v4a4 4 0 0 1-8 0z M12 10v8 M4 11h4 M16 11h4 M4 16h4 M16 16h4 M9.5 6.5L8 4 M14.5 6.5L16 4',
+    example: 'M9 6h11 M9 12h11 M9 18h11 M4.5 6h.01 M4.5 12h.01 M4.5 18h.01',
+    quote: 'M5 18c2-1 3-3 3-6V7H4v5h4 M15 18c2-1 3-3 3-6V7h-4v5h4',
+  };
+
+  /** A callout (see parseCallout) around `body` (HTML). One that folds is a <details>. */
+  function calloutHtml(callout, body) {
+    const icon = `<svg class="slate-callout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${CALLOUT_ICONS[callout.kind] || CALLOUT_ICONS.note}"></path></svg>`;
+    const title = `${icon}<span class="slate-callout-title-text">${inlineMarkdown(callout.title)}</span>`;
+    const attributes = `class="slate-callout" data-callout="${escapeAttribute(callout.kind)}" data-callout-type="${escapeAttribute(callout.type)}"`;
+    const content = body.trim() ? `<div class="slate-callout-content">${body}</div>` : '';
+    if (callout.fold) {
+      return `<details ${attributes} data-callout-fold="${callout.fold}"${callout.fold === 'open' ? ' open' : ''}>`
+        + `<summary class="slate-callout-title">${title}</summary>${content}</details>`;
+    }
+    return `<div ${attributes} role="note"><div class="slate-callout-title">${title}</div>${content}</div>`;
+  }
+
+  /** Draws what Obsidian Markdown needs drawn after the HTML is in place: maths and embeds. */
+  function hydrateObsidian(root) {
+    if (!root) return;
+    hydrateMaths(root);
+    hydrateWikiEmbeds(root);
+    hydrateNoteEmbeds(root);
+  }
+
+  // ---- Footnotes ----
+  // A render numbers footnotes as it draws them (footnoteNumbering), so the numbers follow the
+  // order the text first refers to them; Edit's tables and callouts use the numbers of a scan of
+  // the whole document (fixedFootnotes). Preview lists the notes at the end (footnotesSection).
+
+  let footnoteRender = null;
+
+  function footnoteNumbering(markdown) {
+    const { definitions } = scanFootnotes(markdown);
+    const numbers = new Map();
+    const notes = [];
+    return {
+      notes,
+      number(label) {
+        const key = footnoteKey(label);
+        if (numbers.has(key)) return numbers.get(key);
+        const definition = definitions.get(key);
+        if (!definition) return 0;
+        notes.push({ number: notes.length + 1, text: definition.text, line: definition.line, inline: false });
+        numbers.set(key, notes.length);
+        return notes.length;
+      },
+      inline(text) {
+        notes.push({ number: notes.length + 1, text, line: -1, inline: true });
+        return notes.length;
+      },
+    };
+  }
+
+  function fixedFootnotes(scan) {
+    if (!scan) return null;
+    return {
+      notes: scan.notes,
+      number: label => scan.numbers.get(footnoteKey(label)) || 0,
+      inline: text => scan.inlineByText.get(text) || 0,
+    };
+  }
+
+  function withFootnotes(context, render) {
+    const saved = footnoteRender;
+    footnoteRender = context;
+    try {
+      return render();
+    } finally {
+      footnoteRender = saved;
+    }
+  }
+
+  function footnoteNumber(label) {
+    return footnoteRender?.number(label) || 0;
+  }
+
+  function footnoteInline(text) {
+    return footnoteRender?.inline(text) || 0;
+  }
+
+  /** A footnote's text for a tooltip: one line, at most 300 characters. */
+  function footnoteTitle(number) {
+    const note = footnoteRender?.notes.find(item => item.number === number);
+    const plain = String(note?.text ?? '').replace(/\s+/g, ' ').trim();
+    return plain.length > 300 ? `${plain.slice(0, 299)}…` : plain;
+  }
+
+  function footnoteRefHtml(number) {
+    const title = footnoteTitle(number);
+    return `<sup class="slate-footnote-ref"><a href="#" data-footnote="${number}"${title ? ` title="${escapeAttribute(title)}"` : ''} aria-label="Footnote ${number}">${number}</a></sup>`;
+  }
+
+  /** Preview's list of footnotes, for the end of the document; null when it has none. */
+  function footnotesSection(context) {
+    if (!context?.notes.length) return null;
+    const section = document.createElement('section');
+    section.className = 'slate-footnotes';
+    section.setAttribute('aria-label', 'Footnotes');
+    const list = document.createElement('ol');
+    withFootnotes(context, () => {
+      // A note may refer to another, which joins the end of the list.
+      for (let index = 0; index < context.notes.length; index += 1) {
+        const note = context.notes[index];
+        const item = document.createElement('li');
+        item.dataset.footnote = String(note.number);
+        item.innerHTML = note.inline ? `<p>${inlineMarkdown(note.text)}</p>` : renderMarkdown(note.text);
+        const back = document.createElement('a');
+        back.href = '#';
+        back.className = 'slate-footnote-back';
+        back.dataset.footnoteBack = String(note.number);
+        back.title = 'Back to the text';
+        back.setAttribute('aria-label', `Back to footnote ${note.number} in the text`);
+        back.textContent = '↩';
+        const last = item.lastElementChild;
+        (last?.tagName === 'P' ? last : item).append(' ', back);
+        list.appendChild(item);
+      }
+    });
+    section.appendChild(list);
+    return section;
+  }
+
+  /** The Footnotes entry for Document navigation: { count, line }, or null when there are none. */
+  function footnoteOutline(markdown) {
+    const scan = scanFootnotes(markdown);
+    if (!scan.notes.length) return null;
+    return { count: scan.notes.length, line: scan.firstDefinitionLine >= 0 ? scan.firstDefinitionLine : scan.notes[0].line };
+  }
+
+  /** Shows the footnotes: in Preview the list at the end; in Edit and Source where they are written. */
+  function revealFootnotes() {
+    if (state.editorMode === 'edit') {
+      const line = state.outline.footnotes?.line ?? -1;
+      if (line >= 0) revealLine(line);
+      return;
+    }
+    const section = el.previewPane?.querySelector(':scope > .slate-footnotes');
+    if (!section) return;
+    scrollPreviewElementIntoView(section, { behavior: 'smooth', block: 'start' });
+    flashElement(section);
+  }
+
+  /** Scrolls a pane (Preview, Changes or a form) to show `target` a third of the way down, and flashes it. */
+  function showInPane(pane, target) {
+    if (!pane || !target || !pane.contains(target)) return;
+    const paneRect = pane.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    pane.scrollTo({ top: Math.max(0, pane.scrollTop + targetRect.top - paneRect.top - paneRect.height / 3), behavior: 'smooth' });
+    flashElement(target);
+  }
+
+  function flashElement(element) {
+    element.classList.remove('slate-flash');
+    requestAnimationFrame(() => {
+      element.classList.add('slate-flash');
+      setTimeout(() => element.classList.remove('slate-flash'), 900);
+    });
+  }
+
+  // ---- Maths ----
+
+  let mathsModule = null;
+
+  function mathsUrl() {
+    if (state.mathsUrl) return state.mathsUrl;
+    try {
+      return new URL('maths/maths.js', SCRIPT_URL || location.href).href;
+    } catch {
+      return 'maths/maths.js';
+    }
+  }
+
+  /** Maths waiting for KaTeX: its TeX shows as code until then (and if KaTeX can't load). */
+  function mathsHtml(tex, display, tag = 'span') {
+    return `<${tag} class="slate-maths${display ? ' slate-maths-display' : ''}" data-maths="${display ? 'display' : 'inline'}" data-tex="${escapeAttribute(tex)}"><code>${escapeHtml(tex)}</code></${tag}>`;
+  }
+
+  function createMathsElement(tex, display) {
+    const holder = document.createElement('span');
+    holder.innerHTML = mathsHtml(tex, display);
+    return holder.firstChild;
+  }
+
+  /** The stylesheet KaTeX's drawing needs (its fonts are inside it), added to the page once. */
+  function ensureMathsCss() {
+    const page = ownerDocument || document;
+    if (page.querySelector('link[data-slate-maths]')) return;
+    const link = page.createElement('link');
+    link.rel = 'stylesheet';
+    try {
+      link.href = new URL('maths.css', new URL(mathsUrl(), location.href)).href;
+    } catch {
+      link.href = 'maths/maths.css';
+    }
+    link.dataset.slateMaths = 'true';
+    page.head?.appendChild(link);
+  }
+
+  function loadMaths() {
+    ensureMathsCss();
+    mathsModule ??= import(/* webpackIgnore: true */ mathsUrl()).catch(error => {
+      mathsModule = null;
+      throw new Error(`Maths could not be loaded (${mathsUrl()}): ${error.message || error}`);
+    });
+    return mathsModule;
+  }
+
+  /** Draws one maths element (its <code> holds the TeX until then). */
+  function drawMaths(element) {
+    if (!element || element.dataset.mathsDrawn) return;
+    element.dataset.mathsDrawn = 'pending';
+    loadMaths().then(module => {
+      const code = element.querySelector(':scope > code');
+      if (!code) return;
+      const drawn = document.createElement('span');
+      drawn.className = 'slate-maths-drawn';
+      drawn.innerHTML = module.renderMaths(element.dataset.tex || '', element.dataset.maths === 'display');
+      code.replaceWith(drawn);
+      element.dataset.mathsDrawn = 'true';
+    }).catch(error => {
+      element.dataset.mathsDrawn = 'failed';
+      element.title = error.message || String(error);
+      console.warn(error.message || error);
+    });
+  }
+
+  function hydrateMaths(root) {
+    if (root?.matches?.('.slate-maths')) drawMaths(root);
+    root?.querySelectorAll?.('.slate-maths:not([data-maths-drawn])').forEach(drawMaths);
+  }
+
+  // ---- Wiki links, embeds and tags ----
+
+  /**
+   * The host that finds files named in ![[name]] (setWikiHost): resolve(name, kind) gives the
+   * address of a picture, video, sound or PDF, '' when the reader can't open it; read(name) gives a
+   * note's Markdown, null when there is no such note or the reader can't open it.
+   */
+  function setWikiHost(host) {
+    if (host !== null && host !== undefined && typeof host !== 'object') throw new TypeError('setWikiHost requires an object or null.');
+    state.wikiHost = host || null;
+  }
+
+  /** A wiki link, or a link to an embedded file that isn't drawn: the host opens it. */
+  function wikiLinkHtml(link, label) {
+    const anchor = link.anchor ? ` data-anchor="${escapeAttribute(link.anchor)}"` : '';
+    if (!link.name) {
+      // Into this note: Slate follows it (revealAnchor); the host never sees it.
+      return `<a href="#" class="slate-anchor-link"${anchor} title="${escapeAttribute(`[[${link.target}]]`)}">${label}</a>`;
+    }
+    const file = link.kind && link.kind !== 'note' && link.kind !== 'image' ? ` slate-file-embed" data-embed-kind="${escapeAttribute(link.kind)}` : '';
+    return `<a href="#" class="wiki-link${file}" data-note-name="${escapeAttribute(link.name)}"${anchor}>${label}</a>`;
+  }
+
+  function tagHtml(tag) {
+    return `<a href="#" class="slate-tag" data-tag="${escapeAttribute(tag)}">#${escapeHtml(tag)}</a>`;
+  }
+
+  /**
+   * ![[name]]: a picture, video or sound drawn from the host's address for it; a note's text (or
+   * one heading's section, or one block) in a box; a PDF or another file as a link the host opens.
+   * `options.inline`: a picture inside a line of text. `options.depth`, `options.chain`: how deep
+   * in embedded notes this is, so a note that embeds itself stops.
+   */
+  function wikiEmbedHtml(embed, options = {}) {
+    if (!embed) return '';
+    const name = escapeAttribute(embed.name);
+    const size = `${embed.width ? ` width="${embed.width}"` : ''}${embed.height ? ` height="${embed.height}"` : ''}`;
+    const label = escapeAttribute(embed.caption || embed.name);
+    if (embed.kind === 'image') {
+      const image = `<img class="slate-wiki-image" data-wiki-src="${name}" data-wiki-kind="image" alt="${label}" title="${label}"${size}>`;
+      return options.inline ? image : `<div class="slate-wiki-embed" data-embed-kind="image">${image}</div>`;
+    }
+    if (embed.kind === 'video' || embed.kind === 'audio') {
+      const media = `<${embed.kind} class="slate-wiki-${embed.kind}" data-wiki-src="${name}" data-wiki-kind="${embed.kind}" controls preload="metadata" aria-label="${label}"${embed.kind === 'video' ? size : ''}></${embed.kind}>`;
+      return `<div class="slate-wiki-embed" data-embed-kind="${embed.kind}">${media}</div>`;
+    }
+    if (embed.kind === 'note') {
+      const depth = Number(options.depth || 0);
+      const chain = (options.chain || []).join('\n');
+      return `<div class="slate-wiki-embed slate-note-embed" data-embed-kind="note" data-note-name="${name}"${embed.anchor ? ` data-anchor="${escapeAttribute(embed.anchor)}"` : ''} data-embed-depth="${depth}" data-embed-chain="${escapeAttribute(chain)}">`
+        + `<div class="slate-note-embed-title">${wikiLinkHtml(embed, escapeHtml(embed.display))}</div>`
+        + '<div class="slate-note-embed-content"></div></div>';
+    }
+    return `<div class="slate-wiki-embed" data-embed-kind="${embed.kind}">${wikiLinkHtml(embed, escapeHtml(embed.caption || embed.name))}</div>`;
+  }
+
+  /** The address of an embedded file: from the host, or (with none) the name as a path from this document. */
+  async function wikiEmbedUrl(name, kind) {
+    const image = kind === 'image';
+    const host = state.wikiHost;
+    if (typeof host?.resolve === 'function') {
+      let url = '';
+      try {
+        url = await host.resolve(name, kind);
+      } catch (error) {
+        console.warn(error);
+      }
+      return typeof url === 'string' && url ? safeUrl(url, image) : '';
+    }
+    const safe = safeUrl(String(name).split('/').map(part => encodeURIComponent(part)).join('/'), image);
+    return safe ? displayUrl(safe, image ? 'image' : 'link') : '';
+  }
+
+  function hydrateWikiEmbeds(root) {
+    const elements = [...(root?.querySelectorAll?.('[data-wiki-src]:not([data-wiki-started])') ?? [])];
+    if (root?.matches?.('[data-wiki-src]:not([data-wiki-started])')) elements.push(root);
+    for (const element of elements) {
+      element.dataset.wikiStarted = 'true';
+      void wikiEmbedUrl(element.dataset.wikiSrc, element.dataset.wikiKind).then(url => {
+        if (url) {
+          element.src = url;
+          return;
+        }
+        const missing = document.createElement('span');
+        missing.className = 'broken-attachment';
+        missing.textContent = `Can't show ${element.dataset.wikiSrc}`;
+        element.replaceWith(missing);
+      });
+    }
+  }
+
+  function hydrateNoteEmbeds(root) {
+    for (const element of root?.querySelectorAll?.('.slate-note-embed:not([data-embed-started])') ?? []) {
+      element.dataset.embedStarted = 'true';
+      void drawNoteEmbed(element);
+    }
+  }
+
+  async function drawNoteEmbed(element) {
+    const content = element.querySelector(':scope > .slate-note-embed-content');
+    if (!content) return;
+    const name = element.dataset.noteName || '';
+    const depth = Number(element.dataset.embedDepth || 0);
+    const chain = (element.dataset.embedChain || '').split('\n').filter(Boolean);
+    const key = headingKey(name);
+    const host = state.wikiHost;
+    if (typeof host?.read !== 'function') {
+      // Without a host to read it, the embed is a link to the note.
+      element.classList.add('is-link-only');
+      return;
+    }
+    const say = text => {
+      content.innerHTML = `<p class="slate-note-embed-note">${escapeHtml(text)}</p>`;
+    };
+    if (depth >= 3 || chain.includes(key)) return say('Not shown here: the notes embed each other.');
+    say('Loading…');
+    let markdown = null;
+    try {
+      markdown = await host.read(name);
+    } catch (error) {
+      console.warn(error);
+    }
+    if (typeof markdown !== 'string') return say('This note can’t be shown.');
+    const section = noteSection(markdown, element.dataset.anchor || '');
+    if (section === null) return say('That heading or block isn’t in the note.');
+    // The embedded part's footnotes are numbered from 1 and listed at its end.
+    const footnotes = footnoteNumbering(markdown);
+    content.innerHTML = withFootnotes(footnotes, () => renderMarkdown(section, 0, { embedded: true, depth: depth + 1, chain: [...chain, key] }));
+    content.dataset.footnoteScope = 'note';
+    const notesSection = footnotesSection(footnotes);
+    if (notesSection) content.appendChild(notesSection);
+    // Another note's text, shown here: its boxes don't tick.
+    content.querySelectorAll('.task-checkbox').forEach(checkbox => { checkbox.disabled = true; });
+    hydrateObsidian(content);
+    hydrateDiagrams(content);
+    hydrateCode(content);
+    hydrateWikiLinks(content);
+  }
+
+  /** The part of a note an anchor names (all of it, less front matter, without one), or null when it isn't there. */
+  function noteSection(markdown, anchor) {
+    const lines = String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n');
+    if (!anchor) {
+      const end = lines[0]?.trimEnd() === '---'
+        ? lines.findIndex((line, index) => index > 0 && (line.trimEnd() === '---' || line.trimEnd() === '...'))
+        : -1;
+      return lines.slice(end > 0 ? end + 1 : 0).join('\n');
+    }
+    const found = findAnchor(lines, anchor);
+    return found ? lines.slice(found.line, found.end + 1).join('\n') : null;
+  }
+
+  /**
+   * Where an anchor points in a document: `#heading` (a heading's text or its slug, any case;
+   * `#h1#h2` for a heading under another) or `#^id` (a block ID). { line, end }: the first line and
+   * the last line of its section or block; null when it isn't there.
+   */
+  function findAnchor(markdown, anchor) {
+    const lines = Array.isArray(markdown) ? markdown : String(markdown ?? '').replace(/\r\n?/g, '\n').split('\n');
+    const target = String(anchor ?? '').trim().replace(/^#/, '').trim();
+    if (!target) return null;
+    if (target.startsWith('^')) {
+      const id = target.slice(1).trim().toLowerCase();
+      let found = -1;
+      forEachTextLine(lines, (line, index) => {
+        if (found === -1 && blockIdOf(line)?.id.toLowerCase() === id) found = index;
+      });
+      if (found === -1) return null;
+      let last = found;
+      if (/^\s*\^[A-Za-z0-9-]+\s*$/.test(lines[found])) {
+        // An ID on a line of its own names the block above it (a list, quote or table).
+        last = found - 1;
+        while (last >= 0 && !lines[last].trim()) last -= 1;
+        if (last < 0) return null;
+        let first = last;
+        while (first > 0 && lines[first - 1].trim() && !/^#{1,6}\s/.test(lines[first - 1])) first -= 1;
+        return { line: first, end: last };
+      }
+      // A list item is itself; a paragraph starts after the blank line above it.
+      let first = found;
+      if (!/^\s*(?:[-+*]|\d+[.)])\s/.test(lines[found])) {
+        while (first > 0 && lines[first - 1].trim() && !startsOwnBlock(lines[first - 1]) && !startsOwnBlock(lines[first])) first -= 1;
+      }
+      return { line: first, end: last };
+    }
+    const headings = parseDocumentOutline(lines.join('\n')).flat.filter(node => node.source);
+    const parts = target.split('#').map(part => part.trim()).filter(Boolean);
+    let from = 0;
+    let match = null;
+    for (const part of parts) {
+      const key = headingKey(part);
+      const slug = headingSlug(part);
+      match = headings.find(node => node.lineIndex >= from && (headingKey(node.title) === key || headingSlug(node.title) === slug));
+      if (!match) return null;
+      from = match.lineIndex + 1;
+    }
+    const next = headings.find(node => node.lineIndex > match.lineIndex && node.level <= match.level);
+    let end = (next ? next.lineIndex : lines.length) - 1;
+    while (end > match.lineIndex && !lines[end].trim()) end -= 1;
+    return { line: match.lineIndex, end };
+  }
+
+  /** True for a line that starts a block of its own, such as a heading, list item or quote. */
+  function startsOwnBlock(line) {
+    return /^\s{0,3}(?:#{1,6}\s|>|[-+*]\s|\d+[.)]\s|```|~~~)/.test(line);
+  }
+
+  /** Shows where an anchor (#heading, #h1#h2, #^id) points in this document: true when it is there. */
+  function revealAnchor(anchor) {
+    const found = findAnchor(selectedNote()?.content || '', anchor);
+    if (!found) return false;
+    revealSourceLine(found.line);
+    return true;
+  }
+
+  /** Shows a line of the Markdown: Source selects it, Edit scrolls to it, Preview scrolls to its block. */
+  function revealSourceLine(lineIndex) {
+    if (state.editorMode === 'edit') {
+      revealLine(lineIndex);
+      return;
+    }
+    refreshLiveBlockLineIndexes();
+    let target = null;
+    for (const block of el.previewPane.querySelectorAll(':scope > .live-block[data-line-index]')) {
+      if (Number(block.dataset.lineIndex) > lineIndex) break;
+      target = block;
+    }
+    if (!target) return;
+    scrollPreviewElementIntoView(target, { behavior: 'smooth', block: 'start' });
+    holdPreviewLine(Number(target.dataset.lineIndex));
+    target.classList.remove('outline-target');
+    requestAnimationFrame(() => {
+      target.classList.add('outline-target');
+      setTimeout(() => target.classList.remove('outline-target'), 900);
+    });
+  }
+
   // ---- Diagrams (```mermaid) -------------------------------------------------------------
   // Drawn by Mermaid, which lives in mermaid/ next to slate.js and is loaded the first time a
   // document has a diagram. Until then (and if it can't load) the block shows its source.
@@ -3212,6 +3936,11 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
 
   function groupForPrint() {
     resetDiagramsForPrint();
+    // A folded callout (0.33.0) prints open; it folds again afterwards.
+    mountHost?.querySelectorAll('details.slate-callout:not([open])').forEach(details => {
+      details.open = true;
+      details.dataset.printOpened = 'true';
+    });
     if (state.plainText) {
       // A code file prints whole and coloured; the editor on screen only draws what shows.
       const pre = document.createElement('pre');
@@ -3259,6 +3988,10 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
   }
 
   function ungroupAfterPrint() {
+    mountHost?.querySelectorAll('details.slate-callout[data-print-opened]').forEach(details => {
+      details.open = false;
+      delete details.dataset.printOpened;
+    });
     const pane = el.previewPane;
     if (!pane) return;
     if (el.app.dataset.printingCode) {
@@ -3276,7 +4009,12 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     new MutationObserver(() => { closeDiagramOverlay(); hydrateDiagrams(mountHost); }).observe(mountHost, { attributes: true, attributeFilter: ['data-theme'] });
   }
 
-  function renderMarkdown(markdown, lineOffset = 0) {
+  /**
+   * Markdown as HTML: quotes, tables, cards, callouts, footnotes and embedded notes. `options`:
+   * `embedded` (0.33.0) draws cards and named embeds as their code, for another note's text shown
+   * in this one; `depth` and `chain` say how deep in embedded notes it is.
+   */
+  function renderMarkdown(markdown, lineOffset = 0, options = {}) {
     const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
     const html = [];
     let index = 0;
@@ -3298,11 +4036,11 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
           html.push(diagramHtml(diagramLanguage(language), code.join('\n')));
           continue;
         }
-        if (cardLanguage(language)) {
+        if (cardLanguage(language) && !options.embedded) {
           html.push(cardHtml(code));
           continue;
         }
-        const embed = embedName(language, code);
+        const embed = options.embedded ? null : embedName(language, code);
         if (embed) {
           html.push(embedHtml(embed));
           continue;
@@ -3314,6 +4052,29 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       }
 
       if (/^\s*$/.test(line)) {
+        index += 1;
+        continue;
+      }
+
+      // ---- Obsidian Markdown (0.33.0) ----
+      // %% comments are left out; footnote definitions show in the footnotes at the end.
+      if (opensCommentBlock(line)) {
+        index = commentBlockEnd(lines, index) + 1;
+        continue;
+      }
+      if (footnoteDefinition(line)) {
+        index = footnoteDefinitionEnd(lines, index) + 1;
+        continue;
+      }
+      if (opensMathsBlock(line)) {
+        const last = mathsBlockEnd(lines, index);
+        html.push(mathsHtml(mathsBlockTex(lines.slice(index, last + 1).join('\n')), true, 'div'));
+        index = last + 1;
+        continue;
+      }
+      const wikiEmbed = standaloneEmbed(line);
+      if (wikiEmbed) {
+        html.push(wikiEmbedHtml(wikiEmbed, options));
         index += 1;
         continue;
       }
@@ -3339,7 +4100,13 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
           quoteLines.push(lines[index].replace(/^\s*>\s?/, ''));
           index += 1;
         }
-        html.push(`<blockquote>${renderMarkdown(quoteLines.join('\n'), lineOffset + quoteStart)}</blockquote>`);
+        // A callout (0.33.0): a quote whose first line is [!type], with an optional title.
+        const callout = parseCallout(quoteLines[0]);
+        if (callout) {
+          html.push(calloutHtml(callout, renderMarkdown(quoteLines.slice(1).join('\n'), lineOffset + quoteStart + 1, options)));
+          continue;
+        }
+        html.push(`<blockquote>${renderMarkdown(quoteLines.join('\n'), lineOffset + quoteStart, options)}</blockquote>`);
         continue;
       }
 
@@ -3373,11 +4140,13 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
           if (!match || /\d+\./.test(match[1]) !== ordered) break;
           const sourceLine = lineOffset + index;
           const task = match[2].match(/^\[([ xX])\]\s*(.*)$/);
+          const blockId = blockIdOf(match[2]);
+          const idAttr = blockId ? ` data-block-id="${escapeAttribute(blockId.id)}"` : '';
           if (task) {
             const checked = task[1].toLowerCase() === 'x';
-            items.push(`<li class="task-item"><input class="task-checkbox" type="checkbox" data-line="${sourceLine}" contenteditable="false" ${checked ? 'checked' : ''}>${inlineMarkdown(task[2])}</li>`);
+            items.push(`<li class="task-item"${idAttr}><input class="task-checkbox" type="checkbox" data-line="${sourceLine}" contenteditable="false" ${checked ? 'checked' : ''}>${inlineMarkdown(task[2])}</li>`);
           } else {
-            items.push(`<li>${inlineMarkdown(match[2])}</li>`);
+            items.push(`<li${idAttr}>${inlineMarkdown(match[2])}</li>`);
           }
           index += 1;
         }
@@ -3391,24 +4160,23 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
         paragraph.push(lines[index].trim());
         index += 1;
       }
-      html.push(`<p>${inlineMarkdown(paragraph.join(' '))}</p>`);
+      const blockId = blockIdOf(paragraph.at(-1));
+      const idAttr = blockId ? ` data-block-id="${escapeAttribute(blockId.id)}"` : '';
+      const text = inlineMarkdown(paragraph.join(' '));
+      if (blockId && !text.trim()) continue;
+      html.push(`<p${idAttr}>${text}</p>`);
     }
 
     return html.join('\n');
   }
-
-
-
-
-
-
 
   function isBlockStart(lines, index) {
     const line = lines[index];
     return !!openFence(line) || /^(#{1,6})\s+/.test(line) || /^\s*>/.test(line) ||
       /^\s*((?:[-+*])|(?:\d+\.))\s+/.test(line) ||
       /^\s*((\*\s*){3,}|(-\s*){3,}|(_\s*){3,})\s*$/.test(line) ||
-      isTableStart(lines, index);
+      isTableStart(lines, index) ||
+      opensCommentBlock(line) || !!opensMathsBlock(line) || !!footnoteDefinition(line) || !!standaloneEmbed(line);
   }
 
   function isTableStart(lines, index) {
@@ -3426,10 +4194,22 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
 
   function inlineMarkdown(raw) {
     const tokens = [];
-    let value = escapeHtml(stripComments(raw));
+    // A block ID ending the text (0.33.0) names the block for links; it doesn't show.
+    const blockId = blockIdOf(raw);
+    let source = stripComments(blockId ? String(raw).slice(0, blockId.start) : String(raw));
+    // Footnotes (0.33.0), found in the raw text so code spans and maths keep theirs as text.
+    source = replaceLineFootnotes(source, (kind, match) => {
+      const number = kind === 'ref' ? footnoteNumber(match.label) : footnoteInline(match.text);
+      return number ? tokenise(tokens, footnoteRefHtml(number)) : null;
+    });
+    let value = escapeHtml(source);
 
     // Code spans of any length (0.25.0): ```` ```card ```` shows ```card.
     value = replaceCodeSpans(value, code => tokenise(tokens, `<code>${code}</code>`));
+
+    // %%comments%% are left out; $maths$ waits for KaTeX (0.33.0).
+    value = value.replace(/%%[^\n]*?%%/g, '');
+    value = replaceMaths(value, tokens);
 
     // A few plain HTML tags, such as <br> to break a line inside a table cell. Only the bare tag
     // names in INLINE_HTML_TAGS, with no attributes; anything else stays as literal text.
@@ -3438,6 +4218,17 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       if (tag === 'br' || tag === 'wbr') return close ? whole : tokenise(tokens, `<${tag}>`);
       if (!INLINE_HTML_TAGS.has(tag) || selfClose) return whole;
       return tokenise(tokens, `<${close}${tag}>`);
+    });
+
+    // Wiki links and ![[embeds]] (0.33.0: with #heading and #^block anchors).
+    value = value.replace(/(!?)\[\[([^\]\n]+?)\]\]/g, (_, bang, rawInner) => {
+      const inner = decodeHtmlEntities(rawInner);
+      if (bang) {
+        const embed = parseEmbed(inner);
+        return tokenise(tokens, embed.kind === 'image' ? wikiEmbedHtml(embed, { inline: true }) : wikiLinkHtml(embed, escapeHtml(embed.display)));
+      }
+      const link = parseWikiTarget(inner);
+      return tokenise(tokens, wikiLinkHtml(link, escapeHtml(link.display)));
     });
 
     value = value.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+[&quot;]*([^&]*?)[&quot;]*)?\)/g, (_, alt, rawUrl, title) => {
@@ -3462,12 +4253,6 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       return tokenise(tokens, linkHtml(safe, label, titleAttr));
     });
 
-    value = value.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, noteName, displayName) => {
-      const name = decodeHtmlEntities(noteName.trim());
-      const display = displayName || noteName;
-      return tokenise(tokens, `<a href="#" class="wiki-link" data-note-name="${escapeAttribute(name)}">${display}</a>`);
-    });
-
     // Autolinks: <https://…> and bare web addresses (GitHub's extended autolinks).
     value = value.replace(/&lt;((?:https?|mailto):[^\s\u0000]*?)&gt;/gi, (_, rawUrl) => {
       const safe = safeUrl(decodeHtmlEntities(rawUrl), false);
@@ -3479,17 +4264,46 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       return before + tokenise(tokens, linkHtml(/^www\./i.test(url) ? `http://${url}` : url, label, '')) + trailing;
     });
 
+    // #tags (0.33.0): a host may search for them.
+    value = value.replace(/(^|[\s(])#([\p{L}\p{N}_\-/]+)/gu, (whole, before, body) => {
+      const tag = tagAt(`#${body}`, 0);
+      if (!tag) return whole;
+      const rest = body.slice(tag.tag.length);
+      return before + tokenise(tokens, tagHtml(decodeHtmlEntities(tag.tag))) + rest;
+    });
+
     value = value
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
       .replace(/__([^_]+)__/g, '<strong>$1</strong>')
       .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
       .replace(/(^|[^_])_([^_\n]+)_/g, '$1<em>$2</em>')
+      // ~~strikethrough~~ and ==highlights== (0.33.0; strikethrough was the Company edition's).
+      .replace(/(^|[^~])~~(?![\s~])((?:[^~\n]|~(?!~))*?[^\s~])~~(?!~)/g, '$1<del>$2</del>')
+      .replace(/(^|[^=])==(?![\s=])((?:[^=\n]|=(?!=))*?[^\s=])==(?!=)/g, '$1<mark>$2</mark>')
       .replace(/  $/g, '<br>');
 
     return restoreTokens(edition.renderInline(value), tokens);
   }
 
-  const INLINE_HTML_TAGS = new Set(['b', 'strong', 'i', 'em', 'u', ...edition.htmlTags, 'ins', 'mark', 'sub', 'sup', 'small', 'kbd', 'code']);
+  /** $maths$ and $$maths$$ in escaped text (0.33.0), each made a token waiting for KaTeX. */
+  function replaceMaths(value, tokens) {
+    if (!value.includes('$')) return value;
+    let out = '';
+    let last = 0;
+    for (let index = value.indexOf('$'); index !== -1;) {
+      const maths = mathsAt(value, index);
+      if (!maths) {
+        index = value.indexOf('$', index + 1);
+        continue;
+      }
+      out += value.slice(last, index) + tokenise(tokens, mathsHtml(decodeHtmlEntities(maths.tex), maths.display));
+      last = maths.end;
+      index = value.indexOf('$', last);
+    }
+    return out + value.slice(last);
+  }
+
+  const INLINE_HTML_TAGS = new Set(['b', 'strong', 'i', 'em', 'u', 's', 'del', ...edition.htmlTags, 'ins', 'mark', 'sub', 'sup', 'small', 'kbd', 'code']);
 
   function linkHtml(safe, label, titleAttr) {
     const external = isWebUrl(safe) ? ' class="external-link"' : '';
@@ -3620,13 +4434,44 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
 
   function hydrateWikiLinks(root = el.previewPane) {
     root.querySelectorAll('.wiki-link').forEach(link => {
-      link.title = `[[${link.dataset.noteName || link.textContent || ''}]]`;
+      link.title = `[[${link.dataset.noteName || link.textContent || ''}${link.dataset.anchor || ''}]]`;
     });
   }
 
 
   function handlePreviewClick(event) {
     if (event.target.closest('.wiki-link')) event.preventDefault();
+    // Obsidian Markdown (0.33.0): footnotes go to their note and back; a link into this note goes
+    // to its heading or block; a #tag tells the host, which may search for it.
+    const pane = event.currentTarget;
+    // An embedded note or a card numbers its own footnotes, so a number leads to the list of the
+    // part it is in (data-footnote-scope), and ↩ back to the text of that part.
+    const scopeOf = element => element.closest('[data-footnote-scope]') || pane;
+    const inScope = (scope, selector) => [...pane.querySelectorAll(selector)].find(found => scopeOf(found) === scope);
+    const footnote = event.target.closest('.slate-footnote-ref a[data-footnote]');
+    if (footnote) {
+      event.preventDefault();
+      showInPane(pane, inScope(scopeOf(footnote), `.slate-footnotes li[data-footnote="${footnote.dataset.footnote}"]`));
+      return;
+    }
+    const back = event.target.closest('.slate-footnote-back');
+    if (back) {
+      event.preventDefault();
+      showInPane(pane, inScope(scopeOf(back), `.slate-footnote-ref a[data-footnote="${back.dataset.footnoteBack}"]`)?.parentElement);
+      return;
+    }
+    const anchor = event.target.closest('.slate-anchor-link');
+    if (anchor) {
+      event.preventDefault();
+      if (pane === el.previewPane) revealAnchor(anchor.dataset.anchor);
+      return;
+    }
+    const tag = event.target.closest('.slate-tag');
+    if (tag) {
+      event.preventDefault();
+      dispatchEditorEvent('slate:tag', { tag: tag.dataset.tag });
+      return;
+    }
     const copy = event.target.closest('.slate-code-copy');
     if (copy) {
       event.preventDefault();
@@ -3755,8 +4600,6 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     const roots = [];
     const flat = [];
     const stack = [];
-    let inFence = null;
-    let inComment = false;
     let total = 0;
     let checked = 0;
     // Front matter is settings, not headings or tasks (Preview hides it).
@@ -3774,25 +4617,13 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       flat.push(node);
     }
 
+    // Headings and tasks count only in text: not in front matter, code, comments (HTML and %%,
+    // 0.33.0) or $$ maths.
+    const textLines = new Set();
+    forEachTextLine(lines, (_line, index) => textLines.add(index));
+
     lines.forEach((line, lineIndex) => {
-      if (lineIndex <= frontMatterEnd) return;
-      if (inComment) {
-        if (line.includes('-->')) inComment = false;
-        return;
-      }
-      if (inFence) {
-        if (closesFence(line, inFence)) inFence = null;
-        return;
-      }
-      const fence = openFence(line);
-      if (fence) {
-        inFence = fence;
-        return;
-      }
-      if (/^\s*<!--/.test(line) && !/^\s*<!--[\s\S]*?-->/.test(line)) {
-        inComment = true;
-        return;
-      }
+      if (lineIndex <= frontMatterEnd || !textLines.has(lineIndex)) return;
 
       const headingMatch = line.match(/^(#{1,6})\s+(.+?)\s*$/);
       if (headingMatch) {
@@ -3858,12 +4689,21 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
   }
 
   function outlineHeadingText(source) {
-    const text = String(source ?? '')
+    let text = stripTextComments(String(source ?? ''));
+    // Obsidian Markdown (0.33.0): no block ID or footnotes; maths shows its TeX; a wiki link its text.
+    const blockId = blockIdOf(text);
+    if (blockId) text = text.slice(0, blockId.start);
+    text = replaceLineFootnotes(text, () => '');
+    for (let index = text.indexOf('$'); index !== -1; index = text.indexOf('$', index + 1)) {
+      const maths = mathsAt(text, index);
+      if (maths) text = text.slice(0, index) + maths.tex + text.slice(maths.end);
+    }
+    text = text
       .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-      .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
-      .replace(/\[\[([^\]]+)\]\]/g, '$1')
+      .replace(/!?\[\[([^\]]+)\]\]/g, (_, inner) => parseWikiTarget(inner).display)
       .replace(/<[^>]+>/g, '')
+      .replace(/==/g, '')
       .replace(/[*_~`]/g, '')
       .replace(/\\([\\`*_[\]{}()#+.!-])/g, '$1')
       .trim();
@@ -3873,15 +4713,19 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
   function updateDocumentOutline(markdown = selectedNote()?.content || '') {
     if (!el.outlineNavigation) return;
     const result = parseDocumentOutline(markdown);
+    // Footnotes (0.33.0): one more entry, after the headings.
+    const footnotes = footnoteOutline(markdown);
     const fragment = document.createDocumentFragment();
 
-    if (!result.roots.length) {
+    if (!result.roots.length && !footnotes) {
       const empty = document.createElement('p');
       empty.className = 'outline-empty';
       empty.textContent = 'Add Markdown headings to create document navigation.';
       fragment.appendChild(empty);
     } else {
-      fragment.appendChild(createOutlineList(result.roots));
+      const list = createOutlineList(result.roots);
+      if (footnotes) list.appendChild(createFootnotesOutlineItem(footnotes));
+      fragment.appendChild(list);
     }
     el.outlineNavigation.replaceChildren(fragment);
 
@@ -3892,6 +4736,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     } else {
       el.outlineSummary.textContent = `${headingCount} heading${headingCount === 1 ? '' : 's'} · ${result.completion.checked}/${result.completion.total} checked`;
     }
+    if (footnotes) el.outlineSummary.textContent += ` · ${footnotes.count} footnote${footnotes.count === 1 ? '' : 's'}`;
 
     refreshLiveBlockLineIndexes();
     el.previewPane?.querySelectorAll('[data-outline-id]').forEach(element => {
@@ -3908,7 +4753,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
 
     applyDocumentCompletionState(result.completion);
 
-    state.outline = { headings: result.roots.map(publicOutlineNode), completion: { ...result.completion } };
+    state.outline = { headings: result.roots.map(publicOutlineNode), completion: { ...result.completion }, footnotes };
     dispatchEditorEvent('slate:outline', getOutline());
   }
 
@@ -3972,7 +4817,27 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     if (!button) return;
     event.preventDefault();
     event.stopPropagation();
-    revealLine(Number(button.dataset.lineIndex));
+    if (button.dataset.footnotes) revealFootnotes();
+    else revealLine(Number(button.dataset.lineIndex));
+  }
+
+  /** Document navigation's Footnotes entry (0.33.0). */
+  function createFootnotesOutlineItem(footnotes) {
+    const item = document.createElement('li');
+    item.className = 'outline-item outline-footnotes';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'outline-link no-status';
+    button.dataset.footnotes = 'true';
+    button.dataset.lineIndex = String(footnotes.line);
+    button.title = `Footnotes (${footnotes.count})`;
+    button.setAttribute('aria-label', `Footnotes; ${footnotes.count} note${footnotes.count === 1 ? '' : 's'}`);
+    const title = document.createElement('span');
+    title.className = 'outline-title';
+    title.textContent = 'Footnotes';
+    button.appendChild(title);
+    item.appendChild(button);
+    return item;
   }
 
   function revealLine(lineIndex) {
@@ -4374,6 +5239,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     const selections = {
       bold: ['**', '**', 'bold text'],
       italic: ['*', '*', 'italic text'],
+      strike: ['~~', '~~', 'struck text'],
+      highlight: ['==', '==', 'highlighted text'],
       ...edition.selections,
       code: ['`', '`', 'code'],
       link: ['[', '](https://example.com)', 'link text'],
@@ -4856,7 +5723,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     destroyMediaPlayers(pane);
     const plan = planChanges(splitMarkdownIntoLiveBlocks(from), splitMarkdownIntoLiveBlocks(to));
     const fragment = document.createDocumentFragment();
-    plan.items.forEach(item => {
+    const footnotes = footnoteNumbering(to);
+    withFootnotes(footnotes, () => plan.items.forEach(item => {
       let block;
       if (item.type === 'changed') {
         block = createLiveBlock(item.to);
@@ -4868,8 +5736,11 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       }
       if (item.first) block.classList.add('slate-diff-first');
       fragment.appendChild(block);
-    });
+    }));
     pane.replaceChildren(fragment);
+    const notesSection = footnotesSection(footnotes);
+    if (notesSection) pane.appendChild(notesSection);
+    hydrateObsidian(pane);
     hydrateDiagrams(pane);
     hydrateCode(pane);
     hydrateEmbeds(pane);
@@ -5071,9 +5942,13 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     let { markdown, hints } = fillMarkdown(fill.form, visibility.hidden);
     if (visibility.waiting) markdown += '\n\n*The next step appears when this one is done.*';
     const fragment = document.createDocumentFragment();
-    splitMarkdownIntoLiveBlocks(markdown).forEach(source => fragment.appendChild(createLiveBlock(source)));
+    const footnotes = footnoteNumbering(markdown);
+    withFootnotes(footnotes, () => splitMarkdownIntoLiveBlocks(markdown).forEach(source => fragment.appendChild(createLiveBlock(source))));
     pane.replaceChildren(fragment);
+    const notesSection = footnotesSection(footnotes);
+    if (notesSection) pane.appendChild(notesSection);
     placeFormMarks(pane, fill, hints);
+    hydrateObsidian(pane);
     hydrateDiagrams(pane);
     hydrateCode(pane);
     hydrateEmbeds(pane);
@@ -5681,6 +6556,18 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       revealLine(line) {
         revealLine(Number(line));
       },
+      /**
+       * Obsidian Markdown (0.33.0): shows where `#heading`, `#h1#h2` or `#^blockid` points in this
+       * document (after the host opens [[note#heading]]); false when it isn't there.
+       */
+      revealAnchor(anchor) {
+        return revealAnchor(anchor);
+      },
+      /** The host that finds files named in ![[name]] (see SlateWikiHost), or null. */
+      async setWikiHost(host) {
+        setWikiHost(host);
+        if (state.editorMode === 'view') await renderPreview();
+      },
       selectSourceRange(start, end, options = {}) {
         if (state.editorMode !== 'edit') return;
         if (options.focus !== false) el.markdownEditor.focus();
@@ -5805,7 +6692,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       'isComparing', 'getCompareState', 'showChanges', 'hideChanges', 'isShowingChanges', 'getChangesState', 'setChangesToggle',
       'getForm', 'isForm', 'startFill', 'endFill', 'isFilling', 'getFillState', 'getFormAnswers', 'setFormAnswers', 'checkForm', 'setFormProblems', 'setFormStatus', 'selectSourceRange', 'getSourceSelection', 'restoreView', 'setSourceHighlights', 'isDocumentComplete', 'getCompletionState',
       'onDocumentComplete', 'focus', 'setPlainText', 'isPlainText',
-      'startCollab', 'stopCollab', 'isCollab', 'getSendableUpdates', 'receiveUpdates', 'setRemoteCursors'
+      'startCollab', 'stopCollab', 'isCollab', 'getSendableUpdates', 'receiveUpdates', 'setRemoteCursors',
+      'revealAnchor', 'setWikiHost'
     ];
     methodNames.forEach(name => {
       facade[name] = (...args) => mountedApi[name](...args);
