@@ -2,6 +2,7 @@ import * as edition from './edition.js';
 import { createSourceEditor } from './source-editor.js';
 import { colourCodeBlocks, languageForFile } from './code-languages.js';
 import { markWordChanges, planChanges } from './changes.js';
+import { watchPlayer } from './video-bridge.js';
 import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, gridPage, gridValues, parseCard, sortRows, sqlCardResult } from './cards.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
 import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText, splitFrontMatter } from './forms.js';
@@ -157,7 +158,6 @@ import {
     <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
   </div>`;
   const memorySettings = new Map();
-  const externalScriptPromises = new Map();
 
   let mountHost = null;
   let mountRoot = null;
@@ -1422,12 +1422,14 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
 
     const youtubeId = youtubeVideoId(remote);
     if (youtubeId) {
+      // YouTube's privacy-enhanced player (no cookies until the video plays). enablejsapi lets
+      // Slate follow it (src/video-bridge.js), and origin tells it which page to answer.
       const parameters = new URLSearchParams({ enablejsapi: '1', playsinline: '1', rel: '0' });
       if (/^https?:$/i.test(location.protocol)) parameters.set('origin', location.origin);
       return {
         provider: 'youtube',
         id: youtubeId,
-        src: `https://www.youtube.com/embed/${encodeURIComponent(youtubeId)}?${parameters}`,
+        src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(youtubeId)}?${parameters}`,
       };
     }
 
@@ -1575,16 +1577,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       else video.src = info.src;
       video.dataset.videoProvider = 'html5';
       frame.appendChild(video);
-    } else if (info.provider === 'youtube') {
-      const host = document.createElement('div');
-      host.className = 'embedded-video video-iframe youtube-player-host';
-      host.dataset.videoProvider = 'youtube';
-      host.dataset.videoId = info.id;
-      host.dataset.videoSrc = info.src;
-      host.dataset.videoTitle = videoData.title || videoData.label || 'Embedded video';
-      host.textContent = 'Loading YouTube player…';
-      frame.appendChild(host);
-    } else if (['vimeo', 'generic'].includes(info.provider)) {
+    } else if (['youtube', 'vimeo', 'generic'].includes(info.provider)) {
       const iframe = document.createElement('iframe');
       iframe.className = 'embedded-video video-iframe';
       iframe.src = info.src;
@@ -1617,6 +1610,10 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       const playerElement = block.querySelector('[data-video-provider]');
       const provider = playerElement?.dataset.videoProvider || block.querySelector('.live-video-frame')?.dataset.videoProvider;
       if (!provider || provider === 'invalid') return;
+      // A player is followed once; drawing the block again makes a new one.
+      const player = block.querySelector('video.embedded-video, iframe.embedded-video');
+      if (player?.dataset.videoFollowed) return;
+      if (player) player.dataset.videoFollowed = 'true';
       const tracker = createPlaybackTracker(block);
 
       if (provider === 'html5') {
@@ -1630,89 +1627,19 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
         return;
       }
 
-      if (provider === 'youtube') {
-        const host = block.querySelector('.youtube-player-host[data-video-provider="youtube"]');
-        if (!host) return;
-        loadYouTubeApi().then(YT => {
-          if (!host.isConnected) return;
-          let progressTimer = null;
-          const stopProgress = () => {
-            if (progressTimer !== null) clearInterval(progressTimer);
-            progressTimer = null;
-          };
-          const sample = player => {
-            try {
-              tracker.observe(player.getCurrentTime(), player.getDuration(), player.getPlaybackRate?.() || 1);
-            } catch (error) {
-              console.debug('Could not sample YouTube playback', error);
-            }
-          };
-          const playerVars = { playsinline: 1, rel: 0 };
-          if (/^https?:$/i.test(location.protocol)) playerVars.origin = location.origin;
-
-          const player = new YT.Player(host, {
-            videoId: host.dataset.videoId,
-            playerVars,
-            events: {
-              onReady: event => {
-                const iframe = event.target.getIframe?.();
-                if (iframe) {
-                  iframe.classList.add('embedded-video', 'video-iframe');
-                  iframe.title = host.dataset.videoTitle || 'Embedded video';
-                  iframe.referrerPolicy = 'strict-origin-when-cross-origin';
-                }
-              },
-              onStateChange: event => {
-                if (event.data === YT.PlayerState.PLAYING) {
-                  sample(event.target);
-                  if (progressTimer === null) progressTimer = setInterval(() => sample(event.target), 400);
-                  return;
-                }
-
-                sample(event.target);
-                stopProgress();
-                if (event.data === YT.PlayerState.ENDED) tracker.finish({ naturalEnd: true });
-              },
-            },
-          });
-          registerMediaPlayer(block, () => {
-            stopProgress();
-            player.destroy?.();
-          });
-        }).catch(error => {
-          console.warn('YouTube completion tracking unavailable:', error);
-          const currentHost = block.querySelector('.youtube-player-host[data-video-provider="youtube"]');
-          if (currentHost?.isConnected) {
-            const fallback = document.createElement('iframe');
-            fallback.className = 'embedded-video video-iframe';
-            fallback.src = currentHost.dataset.videoSrc || '';
-            fallback.title = currentHost.dataset.videoTitle || 'Embedded video';
-            fallback.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
-            fallback.allowFullscreen = true;
-            fallback.referrerPolicy = 'strict-origin-when-cross-origin';
-            currentHost.replaceWith(fallback);
-          }
-          markVideoTrackingUnavailable(block, 'YouTube completion tracking could not initialise, but the fallback player remains available.');
-        });
-        return;
-      }
-
-      if (provider === 'vimeo') {
-        const iframe = block.querySelector('iframe[data-video-provider="vimeo"]');
+      if (provider === 'youtube' || provider === 'vimeo') {
+        // The player is followed through its own messages (src/video-bridge.js), so no script
+        // from YouTube or Vimeo runs in the page and a strict Content-Security-Policy only needs
+        // frame-src for the player.
+        const iframe = block.querySelector(`iframe[data-video-provider="${provider}"]`);
         if (!iframe) return;
-        loadVimeoApi().then(Vimeo => {
-          if (!iframe.isConnected) return;
-          const player = new Vimeo.Player(iframe);
-          player.on('timeupdate', data => tracker.observe(data.seconds, data.duration, 1));
-          player.on('ended', data => {
-            if (data) tracker.observe(data.seconds, data.duration, 1);
-            tracker.finish({ naturalEnd: true });
-          });
-          registerMediaPlayer(block, () => player.destroy?.());
-        }).catch(error => {
-          console.warn('Vimeo completion tracking unavailable:', error);
-          markVideoTrackingUnavailable(block, 'Vimeo completion tracking is unavailable while its player API cannot load.');
+        const name = provider === 'youtube' ? 'YouTube' : 'Vimeo';
+        const stop = watchPlayer(iframe, provider, {
+          onTime: (seconds, duration, rate) => tracker.observe(seconds, duration, rate),
+          onEnd: () => tracker.finish({ naturalEnd: true }),
+          onSilent: () => markVideoTrackingUnavailable(block, `The ${name} player didn't answer, so Slate can't tell when the video has been played.`),
         });
+        registerMediaPlayer(block, stop);
         return;
       }
 
@@ -1818,73 +1745,6 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     hydrateAttachments(block).then(() => hydrateVideoPlayers(block));
     persistRenderedDocument();
     showToast('Video completed — task checked');
-  }
-
-  function loadExternalScript(url, readyTest) {
-    if (readyTest?.()) return Promise.resolve();
-    if (externalScriptPromises.has(url)) return externalScriptPromises.get(url);
-
-    const promise = new Promise((resolve, reject) => {
-      const existing = [...document.scripts].find(script => script.src === url);
-      const script = existing || document.createElement('script');
-      let settled = false;
-      const finish = () => {
-        if (settled) return;
-        settled = true;
-        readyTest?.() ? resolve() : reject(new Error(`Loaded ${url}, but its API was not available.`));
-      };
-      script.addEventListener('load', finish, { once: true });
-      script.addEventListener('error', () => reject(new Error(`Could not load ${url}`)), { once: true });
-      if (!existing) {
-        script.src = url;
-        script.async = true;
-        document.head.appendChild(script);
-      }
-      setTimeout(() => {
-        if (readyTest?.()) resolve();
-        else if (!settled) reject(new Error(`Timed out loading ${url}`));
-      }, 15000);
-    });
-
-    externalScriptPromises.set(url, promise);
-    return promise;
-  }
-
-  function loadYouTubeApi() {
-    if (window.YT?.Player) return Promise.resolve(window.YT);
-    const key = 'youtube-iframe-api';
-    if (externalScriptPromises.has(key)) return externalScriptPromises.get(key);
-
-    const promise = new Promise((resolve, reject) => {
-      const previous = window.onYouTubeIframeAPIReady;
-      const timeout = setTimeout(() => reject(new Error('Timed out loading the YouTube IFrame API.')), 15000);
-      window.onYouTubeIframeAPIReady = () => {
-        try { previous?.(); } catch (error) { console.debug(error); }
-        clearTimeout(timeout);
-        if (window.YT?.Player) resolve(window.YT);
-        else reject(new Error('YouTube IFrame API did not initialise.'));
-      };
-
-      const existing = [...document.scripts].some(script => script.src.includes('youtube.com/iframe_api'));
-      if (!existing) {
-        const script = document.createElement('script');
-        script.src = 'https://www.youtube.com/iframe_api';
-        script.async = true;
-        script.onerror = () => {
-          clearTimeout(timeout);
-          reject(new Error('Could not load the YouTube IFrame API.'));
-        };
-        document.head.appendChild(script);
-      }
-    });
-
-    externalScriptPromises.set(key, promise);
-    return promise;
-  }
-
-  async function loadVimeoApi() {
-    await loadExternalScript('https://player.vimeo.com/api/player.js', () => Boolean(window.Vimeo?.Player));
-    return window.Vimeo;
   }
 
   function parseStandaloneImage(source) {

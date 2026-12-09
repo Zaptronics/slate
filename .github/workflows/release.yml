@@ -38,6 +38,8 @@ jobs:
         run: node test/markdown-extras-check.mjs
       - name: Verify Obsidian Markdown in Edit, Source, Preview and print
         run: node test/obsidian-check.mjs
+      - name: Verify YouTube and Vimeo players under the app page's policy
+        run: node test/video-players-check.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: slate-component

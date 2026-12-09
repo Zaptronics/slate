@@ -569,7 +569,7 @@ This is intentional: host applications mount one component rather than recreatin
 - Edit draws headings written with `#` only; a line of `---` under text shows as a rule, matching Preview.
 - The built-in Markdown parser covers the Markdown used by Slate/Wire but is not a complete CommonMark implementation.
 - Wiki links render but Slate does not provide a note collection/router itself: the host opens other notes, and answers embeds through `wikiHost`.
-- Remote video providers may load their official browser APIs when needed.
+- YouTube and Vimeo play in their own frames and Slate follows them by postMessage (0.33.0): no script of theirs runs in the page, but the page must allow their frames (`frame-src https://www.youtube-nocookie.com/embed/ https://player.vimeo.com/video/`). Loom and other embeds need their own frames allowed too.
 
 ## How Metatrash, Slate and Slate Viewer fit together
 
