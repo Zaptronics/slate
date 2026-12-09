@@ -74,7 +74,19 @@ export function watchPlayer(iframe, provider, { onTime = () => {}, onEnd = () =>
     frameWindow = iframe.contentWindow;
     players.set(frameWindow, player);
   };
+  // Until the frame shows the player, its window is the page's own empty one (a lazy frame further
+  // down the page, say), and a message for the player's site sent there only puts a warning in the
+  // console, several a second. The player is there once the frame's window can't be read from here.
+  const onPlayer = () => {
+    try {
+      void iframe.contentWindow?.location.href;
+      return false;
+    } catch {
+      return true;
+    }
+  };
   const loaded = () => {
+    if (!onPlayer()) return;
     attach();
     player.hello();
     if (silentTimer !== null) clearTimeout(silentTimer);
@@ -88,8 +100,8 @@ export function watchPlayer(iframe, provider, { onTime = () => {}, onEnd = () =>
   };
   attach();
   iframe.addEventListener('load', loaded);
-  // The frame may have loaded already (a cached player); saying hello again does no harm.
-  player.hello();
+  // The frame may have loaded already (a cached player).
+  loaded();
   return () => {
     iframe.removeEventListener('load', loaded);
     if (silentTimer !== null) clearTimeout(silentTimer);

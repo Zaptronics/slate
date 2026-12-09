@@ -217,6 +217,20 @@ try {
     assert.deepEqual(await tab.evaluate(() => [...document.scripts].map(script => new URL(script.src || location.href).pathname)), ['/start.js', '/slate.js']);
   }
 
+  // A player further down the page loads only when scrolled to (a lazy frame): until then nothing is
+  // sent to its frame, which would only put "target origin ... does not match" warnings in the console.
+  const farMarkdown = `# Far\n\n${Array.from({ length: 300 }, (_, i) => `Line ${i}.`).join('\n\n')}\n\n- [>] !video[Far](https://www.youtube.com/watch?v=farVideo01)\n`;
+  const far = await open(farMarkdown);
+  const mismatched = [];
+  far.on('console', message => { if (/does not match the recipient window's origin/.test(message.text())) mismatched.push(message.text()); });
+  await far.waitForTimeout(2000);
+  assert.equal(page.frames().filter(frame => frame.url().includes('farVideo01')).length, 0);
+  assert.deepEqual(mismatched, []);
+  await far.locator('#previewPane iframe[data-video-provider="youtube"]').scrollIntoViewIfNeeded();
+  const farFrame = await playerFrame(far, 'https://www.youtube-nocookie.com/embed/farVideo01');
+  await farFrame.waitForFunction(() => window.heard.includes('addEventListener:onStateChange'));
+  assert.deepEqual(mismatched, []);
+
   // The silent player.
   await silent.waitForTimeout(Math.max(0, 31500 - (Date.now() - silentSince)));
   assert.match(await silent.locator('#previewPane .video-completion-note').innerText(), /completion tracking unavailable/);

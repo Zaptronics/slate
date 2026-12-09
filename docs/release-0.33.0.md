@@ -36,7 +36,9 @@ nothing organisational in it. Built on Slate 0.32.0 (live editing), which ships 
   (time, duration, rate, state) and moves the time on between reports while playing, as YouTube's own
   `getCurrentTime()` does. Vimeo: `ping` until `ready`, then `addEventListener` for `timeupdate` and `ended`. A player
   that hasn't answered 30 s after it loaded calls `onSilent` once (the task says Slate can't tell when it was
-  played). The locked `[>]` watch task logic (`tracker.observe`, `tracker.finish`) is unchanged.
+  played). Nothing is posted until the player is in the frame (its window can no longer be read from the page): a
+  lazy frame further down the page still holds the page's own empty window, and every message for the player's site
+  sent there put a "target origin ... does not match" warning in the console, several a second. The locked `[>]` watch task logic (`tracker.observe`, `tracker.finish`) is unchanged.
 - `src/maths-entry.js`, `scripts/build-maths.mjs` (new): `npm run build:maths` builds `maths/maths.js` (KaTeX 0.16.47,
   ESM, about 260 KB, with KaTeX's MIT notice) and `maths/maths.css` (KaTeX's styles with its 20 woff2 fonts inside as
   data: URLs, about 360 KB). `npm run build` builds it too. Loaded only when a note has maths.
@@ -88,7 +90,8 @@ embeds with and without a `wikiHost`, embedded notes that loop, cards, Document 
 input in Preview and Edit); `test/markdown-extras-check.mjs` passes; `test/video-players-check.mjs` passes under Core
 0.127.0's policy with stand-in YouTube and Vimeo players (Playwright serves them as the players' own sites; the
 watched task ticks at the end in Preview and Edit, skipping ahead and a forged message don't tick it, a silent
-player is reported after about 31 s, no other site's script loads); blockquotes, cards, code-blocks, code-colour,
+player is reported after about 31 s, a player further down the page is sent nothing until it is scrolled to and
+loads, no other site's script loads); blockquotes, cards, code-blocks, code-colour,
 diagram-labels, diagram-zoom, embeds, form-sections, forms-flow, front-matter, hostile, reveal-hold and collab checks
 pass. Light, dark and paper looked over by screenshot.
 
