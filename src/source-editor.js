@@ -16,6 +16,7 @@ import { getChunks, getOriginalDoc, goToNextChunk, goToPreviousChunk, unifiedMer
 import { livePreview, livePreviewHighlight, syncLivePreviewFocus } from './live-preview.js';
 import { codeHighlighting, highlightedHtml } from './code-languages.js';
 import { EXTRA_HIGHLIGHTS, markdownExtensions } from './markdown-extras.js';
+import { wikiSuggestions } from './wiki-suggest.js';
 
 const programmatic = Annotation.define();
 
@@ -232,6 +233,7 @@ export function createSourceEditor(parent, options = {}) {
         findMatches,
         remoteCursors,
         collaboration.of([]),
+        ...(options.getWikiSuggest ? [wikiSuggestions(options.getWikiSuggest)] : []),
         Prec.high(keymap.of(options.keymap || [])),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         editable.of([EditorState.readOnly.of(false), EditorView.editable.of(true)]),

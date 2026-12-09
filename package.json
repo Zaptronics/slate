@@ -1,7 +1,7 @@
 {
   "name": "slate-markdown-editor",
   "private": true,
-  "version": "0.33.0",
+  "version": "0.34.0",
   "description": "Slate Markdown editor component. src/ is bundled with CodeMirror into slate.js.",
   "scripts": {
     "build": "npm run build:slate && npm run build:mermaid && npm run build:charts && npm run build:languages && npm run build:maths",
@@ -14,6 +14,7 @@
     "build:maths": "node scripts/build-maths.mjs"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/collab": "^6.1.1",
     "@codemirror/commands": "^6.8.0",
     "@codemirror/language": "^6.11.0",

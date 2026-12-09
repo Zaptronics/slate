@@ -40,6 +40,8 @@ jobs:
         run: node test/obsidian-check.mjs
       - name: Verify YouTube and Vimeo players under the app page's policy
         run: node test/video-players-check.mjs
+      - name: Verify [[ suggestions
+        run: node test/wiki-suggest-check.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: slate-component

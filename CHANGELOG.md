@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.34.0 - [[ suggestions (2026-12-09)
+
+- **Typing `[[` suggests notes** (release B of Collumii's Obsidian parity plan, small bug 42): in Edit and Source, `[[` (or `![[`) opens a completion list that the host fills through the new optional `wikiHost.suggest(query, { embed })`, which answers `{ name, label?, detail?, kind? }` rows (Slate Viewer asks Metatrash's finder: names, aliases, then text matches). Picking one writes `[[name]]` (an alias row `[[note|alias]]`), without doubling a `]]` already there; the last row always keeps what was typed (detail "new note", or "as typed" for an embed). Nothing is asked inside code, after `|` or after `#`. A host without `suggest` sees no change. New `src/wiki-suggest.js` (`@codemirror/autocomplete` ^6.20.4, MIT), `src/source-editor.js` (`getWikiSuggest` option), `src/slate.js` (passes `wikiHost.suggest`), `slate-editor.d.ts` (`SlateWikiHost.suggest`, `SlateWikiSuggestion`). `APP_VERSION` 0.34.0.
+- `test/wiki-suggest-check.mjs` (new, in the release workflow): the list opens on `[[` with the host's rows and the "new note" row, Enter or a click writes the link (alias and text rows too), an existing `]]` isn't doubled, an embed keeps its `!`, code blocks, code spans and text after `|` ask nothing, and a host without `suggest` shows no list, all under Core's page policy. Claude ran it and every other check in `test/`; all passed. See docs/release-0.34.0.md.
+
 ## 0.33.0 - Obsidian Markdown (2026-12-07)
 
 - **Obsidian Markdown** (release A of Collumii's Obsidian parity plan, Company repo docs/collumii-vs-obsidian.md; Dave 2026-12-07): Slate reads the Markdown Obsidian writes, in Edit, Source, Preview, cards, Show Changes, fill mode and print, all from one set of rules in the new `src/markdown-extras.js` (Edit's parser extensions, and the helpers Preview and the HTML pipeline use):

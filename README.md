@@ -214,14 +214,17 @@ Slate reads the Markdown Obsidian writes, so notes from an Obsidian vault look t
 - **Links to a heading or block**: `[[note#heading]]`, `[[note#heading#subheading]]` and `[[note#^id]]`, where a line ending in ` ^id` names its block. Without an alias they show as "note › heading". They stay `.wiki-link` elements with `data-note-name` (the note's name, without the anchor) and `data-anchor` (`#heading` or `#^id`), so the host opens the note and then calls `revealAnchor(anchor)`. `[[#heading]]` and `[[#^id]]` link inside the note: they are `.slate-anchor-link` elements, and Slate follows them itself.
 - **Embeds**: `![[picture.png|300]]` (or `|300x200`) shows a picture, `![[clip.mp4]]` a video, `![[song.mp3]]` audio, `![[file.pdf]]` and other files a link, and `![[note]]`, `![[note#heading]]` or `![[note#^id]]` that note or part of it in a box. Slate asks the host's `wikiHost` for them (below). Without one a picture or file is looked for at its name, relative to the page (through `resolveUrl`), and a note embed is a link to the note. Notes embedded in each other stop after three levels or when one comes round again.
 
-`wikiHost` (a mount option, or `setWikiHost(host)` later) finds other notes and files for embeds. Both functions are optional and may return promises:
+`wikiHost` (a mount option, or `setWikiHost(host)` later) finds other notes and files for embeds, and (0.34.0) suggests notes when `[[` is typed. Every function is optional and may return a promise:
 
 ```javascript
 editor.setWikiHost({
   resolve(name, kind) { /* kind: image | video | audio | pdf | file | note -> an address Slate can load, or '' when there is none */ },
   read(name) { /* the note's Markdown, or null when the reader can't open it */ },
+  suggest(query, { embed }) { /* rows for the [[ list: [{ name, label?, detail?, kind? }] */ },
 });
 ```
+
+With `suggest`, typing `[[` (or `![[`) in Edit or Source opens a list of the rows it returns for what follows the brackets, then a row that keeps what was typed. Picking one writes `[[name]]` (an alias row gives `name: 'note|alias'`). Nothing is asked inside code, or after `|` or `#`.
 
 Give `read` only notes the reader may open: an embed shows whatever it returns. Slate shows "Can't show" for a file without an address and "This note can't be shown." when `read` gives nothing.
 

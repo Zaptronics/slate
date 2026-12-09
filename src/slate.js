@@ -19,7 +19,7 @@ import {
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.33.0';
+  const APP_VERSION = '0.34.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -396,6 +396,8 @@ import {
         revealAnchor: anchor => revealAnchor(anchor),
         onTag: tag => dispatchEditorEvent('slate:tag', { tag }),
       },
+      // [[ suggestions (0.34.0): from the host's wikiHost.suggest, when it has one.
+      getWikiSuggest: () => (typeof state.wikiHost?.suggest === 'function' ? (query, context) => state.wikiHost.suggest(query, context) : null),
       domEventHandlers: {
         paste(event) {
           handlePaste(event);

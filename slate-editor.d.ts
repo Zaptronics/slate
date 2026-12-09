@@ -80,6 +80,24 @@ export interface SlateWikiHost {
   resolve?(name: string, kind: SlateEmbedKind): string | Promise<string>;
   /** A note's Markdown for ![[note]], or null when the reader can't open it. Give only notes the reader may open. */
   read?(name: string): string | null | Promise<string | null>;
+  /**
+   * Suggestions while [[ or ![[ is typed in Source or Edit mode (0.34.0): what to offer for `query`
+   * (the text after [[ so far, maybe empty), best first. Slate adds a last row that writes the
+   * query as typed. Without suggest, typing [[ shows nothing.
+   */
+  suggest?(query: string, context: { embed: boolean }): SlateWikiSuggestion[] | Promise<SlateWikiSuggestion[]>;
+}
+
+/** One [[ suggestion (0.34.0). */
+export interface SlateWikiSuggestion {
+  /** What goes between [[ and ]]: a note's name or path, maybe with |alias. */
+  name: string;
+  /** What the row shows; default name. */
+  label?: string;
+  /** Shown dimmed after the label: the folder, the alias, or the line that matched. */
+  detail?: string;
+  /** name, alias or text: how it was found. */
+  kind?: "name" | "alias" | "text";
 }
 
 /** `slate:tag` (0.33.0): a #tag clicked in Preview or Ctrl+clicked in Edit. */
