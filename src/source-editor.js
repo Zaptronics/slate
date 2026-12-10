@@ -16,7 +16,9 @@ import { getChunks, getOriginalDoc, goToNextChunk, goToPreviousChunk, unifiedMer
 import { livePreview, livePreviewHighlight, syncLivePreviewFocus } from './live-preview.js';
 import { codeHighlighting, highlightedHtml } from './code-languages.js';
 import { EXTRA_HIGHLIGHTS, markdownExtensions } from './markdown-extras.js';
-import { wikiSuggestions } from './wiki-suggest.js';
+import { editorCompletions, wikiCompletionSource } from './wiki-suggest.js';
+import { slashCompletionSource, typedSlash } from './slash-commands.js';
+import { foldAll, markdownFolding, unfoldAll } from './folding.js';
 
 const programmatic = Annotation.define();
 
@@ -208,6 +210,8 @@ export function createSourceEditor(parent, options = {}) {
   const collaboration = new Compartment();
   let collabOn = false;
   const sourceHighlight = syntaxHighlighting(markdownHighlight);
+  // Headings and list items fold (0.35.0); Markdown only, so it rides with the language.
+  const folding = options.folding === false ? [] : markdownFolding();
   let liveExtension = null;
   let readOnly = false;
   let livePreviewOn = false;
@@ -224,7 +228,7 @@ export function createSourceEditor(parent, options = {}) {
         historyField.of(history()),
         drawSelection(),
         EditorView.lineWrapping,
-        language.of(markdownLanguage),
+        language.of([markdownLanguage, folding]),
         highlighting.of(sourceHighlight),
         live.of([]),
         comparison.of([]),
@@ -233,7 +237,14 @@ export function createSourceEditor(parent, options = {}) {
         findMatches,
         remoteCursors,
         collaboration.of([]),
-        ...(options.getWikiSuggest ? [wikiSuggestions(options.getWikiSuggest)] : []),
+        // [[ suggestions (0.34.0) and slash commands (0.35.0) share one list.
+        editorCompletions(
+          [
+            ...(options.getWikiSuggest ? [wikiCompletionSource(options.getWikiSuggest)] : []),
+            ...(options.slashCommands === false ? [] : [slashCompletionSource(() => options.getSlashHost?.() || null)]),
+          ],
+          (state, pos) => options.slashCommands !== false && typedSlash(state, pos),
+        ),
         Prec.high(keymap.of(options.keymap || [])),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         editable.of([EditorState.readOnly.of(false), EditorView.editable.of(true)]),
@@ -244,6 +255,10 @@ export function createSourceEditor(parent, options = {}) {
         }),
         spelling.of(EditorView.contentAttributes.of({ spellcheck: 'true' })),
         EditorView.domEventHandlers(options.domEventHandlers || {}),
+        // The cursor or selection moved, or the text changed (0.35.0: the word count follows it).
+        EditorView.updateListener.of(update => {
+          if (update.selectionSet || update.docChanged) options.onSelection?.();
+        }),
         EditorView.updateListener.of(update => {
           if (!update.docChanged) return;
           // Code's own changes, and changes from other editors (live editing), are not input.
@@ -345,7 +360,7 @@ export function createSourceEditor(parent, options = {}) {
       if (!on) codeSupport = null;
       view.dispatch({
         effects: [
-          language.reconfigure(on ? codeSupport || [] : markdownLanguage),
+          language.reconfigure(on ? codeSupport || [] : [markdownLanguage, folding]),
           highlighting.reconfigure(on ? (codeSupport ? codeHighlighting : []) : livePreviewOn ? livePreviewHighlight : sourceHighlight),
           live.reconfigure(on || !livePreviewOn ? [] : liveExtension),
           spelling.reconfigure(EditorView.contentAttributes.of({ spellcheck: on ? 'false' : 'true' })),
@@ -458,6 +473,41 @@ export function createSourceEditor(parent, options = {}) {
         effects: editable.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
       });
       view.dom.classList.toggle('is-readonly', readOnly);
+    },
+
+    /** Folds every heading and list item (0.35.0); false when there was nothing to fold. */
+    foldAll() {
+      return foldAll(view);
+    },
+    unfoldAll() {
+      return unfoldAll(view);
+    },
+
+    /**
+     * Puts `text` in place of the selection as the person's own edit (0.35.0): undoable, and the
+     * host hears of it as input. `cursor` is where the cursor ends up, from the start of `text`.
+     */
+    insertAsInput(text, cursor) {
+      const { from, to } = view.state.selection.main;
+      const insert = String(text ?? '');
+      const at = Math.max(0, Math.min(insert.length, cursor ?? insert.length));
+      view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + at }, scrollIntoView: true, userEvent: 'input.paste' });
+    },
+
+    /**
+     * Replaces ranges [[from, to, text], …] (offsets into the text as it is now) in one undoable
+     * change, as the person's own edit (0.35.0, Replace in the Find bar).
+     */
+    replaceRangesAsInput(ranges) {
+      const length = view.state.doc.length;
+      const changes = (ranges || [])
+        .map(([from, to, text]) => ({ from: Math.max(0, Math.min(length, Number(from) || 0)), to: Math.max(0, Math.min(length, Number(to) || 0)), insert: String(text ?? '') }))
+        .filter(change => change.to >= change.from)
+        .sort((a, b) => a.from - b.from);
+      for (let i = 1; i < changes.length; i++) if (changes[i].from < changes[i - 1].to) return false;
+      if (changes.length === 0) return false;
+      view.dispatch({ changes, userEvent: 'input.replace', scrollIntoView: true });
+      return true;
     },
 
     focus() {

@@ -42,6 +42,8 @@ jobs:
         run: node test/video-players-check.mjs
       - name: Verify [[ suggestions
         run: node test/wiki-suggest-check.mjs
+      - name: Verify slash commands, folding and word count
+        run: node test/keyboard-check.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: slate-component

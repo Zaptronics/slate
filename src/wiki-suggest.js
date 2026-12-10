@@ -79,11 +79,14 @@ export function wikiCompletionSource(getSuggest) {
   };
 }
 
-/** The editor extension: completion from the host, started as soon as [[ is typed. */
-export function wikiSuggestions(getSuggest) {
+/**
+ * The editor extension: one completion list fed by `sources` ([[ suggestions and, from 0.35.0,
+ * slash commands), opened as soon as [[ is typed or `opens(state, pos)` says so.
+ */
+export function editorCompletions(sources, opens = () => false) {
   return [
     autocompletion({
-      override: [wikiCompletionSource(getSuggest)],
+      override: sources,
       activateOnTyping: true,
       icons: false,
       closeOnBlur: true,
@@ -93,26 +96,37 @@ export function wikiSuggestions(getSuggest) {
       interactionDelay: 0,
     }),
     EditorView.updateListener.of(update => {
-      if (!update.docChanged || !getSuggest()) return;
+      if (!update.docChanged) return;
       if (!update.transactions.some(tr => tr.isUserEvent('input.type'))) return;
       const pos = update.state.selection.main.head;
-      if (update.state.sliceDoc(Math.max(0, pos - 2), pos) === '[[') queueMicrotask(() => startCompletion(update.view));
+      if (update.state.sliceDoc(Math.max(0, pos - 2), pos) === '[[' || opens(update.state, pos)) {
+        // After the host's own reaction to the keystroke (Slate keeps a blank last line, a change
+        // at the cursor that would close a list started any sooner).
+        setTimeout(() => startCompletion(update.view), 0);
+      }
     }),
-    EditorView.theme({
-      '.cm-tooltip.cm-tooltip-autocomplete': {
-        background: 'var(--panel, #fff)',
-        color: 'var(--text, #222)',
-        border: '1px solid var(--border, #d0d4da)',
-        borderRadius: '6px',
-        boxShadow: 'var(--shadow, 0 8px 24px rgb(0 0 0 / .18))',
-        fontFamily: 'var(--font-ui, Inter, "Segoe UI", system-ui, sans-serif)',
-        fontSize: '13px',
-      },
-      '.cm-tooltip.cm-tooltip-autocomplete > ul': { maxHeight: '18em', maxWidth: 'min(560px, 90vw)' },
-      '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '3px 10px', lineHeight: '1.5' },
-      '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': { background: 'var(--accent-soft, #e6eefc)', color: 'inherit' },
-      '.cm-completionDetail': { marginLeft: '10px', color: 'var(--text-muted, #777)', fontStyle: 'normal', fontSize: '12px' },
-      '.cm-completionLabel': { whiteSpace: 'nowrap' },
-    }),
+    completionTheme,
   ];
 }
+
+/** [[ suggestions alone (0.34.0). */
+export function wikiSuggestions(getSuggest) {
+  return editorCompletions([wikiCompletionSource(getSuggest)]);
+}
+
+const completionTheme = EditorView.theme({
+  '.cm-tooltip.cm-tooltip-autocomplete': {
+    background: 'var(--panel, #fff)',
+    color: 'var(--text, #222)',
+    border: '1px solid var(--border, #d0d4da)',
+    borderRadius: '6px',
+    boxShadow: 'var(--shadow, 0 8px 24px rgb(0 0 0 / .18))',
+    fontFamily: 'var(--font-ui, Inter, "Segoe UI", system-ui, sans-serif)',
+    fontSize: '13px',
+  },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': { maxHeight: '18em', maxWidth: 'min(560px, 90vw)' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li': { padding: '3px 10px', lineHeight: '1.5' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': { background: 'var(--accent-soft, #e6eefc)', color: 'inherit' },
+  '.cm-completionDetail': { marginLeft: '10px', color: 'var(--text-muted, #777)', fontStyle: 'normal', fontSize: '12px' },
+  '.cm-completionLabel': { whiteSpace: 'nowrap' },
+});

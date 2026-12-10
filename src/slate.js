@@ -19,7 +19,7 @@ import {
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.34.0';
+  const APP_VERSION = '0.35.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -208,6 +208,7 @@ import {
     // Obsidian Markdown (0.33.0): where maths/ is, and the host that finds ![[embedded]] files.
     mathsUrl: '',
     wikiHost: null,
+    slashHost: null,
     outlinePanel: true,
     compare: null,
     changes: null,
@@ -290,6 +291,7 @@ import {
     state.mathsUrl = typeof options.mathsUrl === 'string' ? options.mathsUrl : '';
     if (options.cardHost) setCardHost(options.cardHost);
     if (options.wikiHost) setWikiHost(options.wikiHost);
+    if (options.slashHost) setSlashHost(options.slashHost);
 
     const requestedMode = normaliseWorkspaceMode(
       options.workspaceMode ?? readSetting('slate.workspaceMode') ?? 'edit'
@@ -347,7 +349,7 @@ import {
       state.lastWritableWorkspaceMode = getWorkspaceMode() === 'source' ? 'source' : 'edit';
       exposePublicApi();
       if (options.readOnly) await applyReadOnly(true);
-      if (!state.persistDocument) el.saveStatus.textContent = 'Host controlled';
+      if (!state.persistDocument) el.saveStatus.textContent = '';
       if (options.showReadyToast !== false) {
         const storageNote = state.persistDocument
           ? (state.usingMemoryStorage ? ' · session storage' : '')
@@ -398,6 +400,13 @@ import {
       },
       // [[ suggestions (0.34.0): from the host's wikiHost.suggest, when it has one.
       getWikiSuggest: () => (typeof state.wikiHost?.suggest === 'function' ? (query, context) => state.wikiHost.suggest(query, context) : null),
+      // Slash commands (0.35.0): Slate's own, the host's (setSlashHost), and Link to note / Embed
+      // file only when [[ suggestions can answer.
+      getSlashHost: () => ({
+        commands: typeof state.slashHost?.commands === 'function' ? query => state.slashHost.commands(query) : undefined,
+        suggest: state.wikiHost?.suggest,
+      }),
+      onSelection: () => scheduleStats(),
       domEventHandlers: {
         paste(event) {
           handlePaste(event);
@@ -648,7 +657,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
   function scheduleSave(note) {
     if (!state.persistDocument) {
       state.isSaving = false;
-      el.saveStatus.textContent = 'Host controlled';
+      el.saveStatus.textContent = '';
       return;
     }
 
@@ -3031,6 +3040,21 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
    * address of a picture, video, sound or PDF, '' when the reader can't open it; read(name) gives a
    * note's Markdown, null when there is no such note or the reader can't open it.
    */
+  /** Edit or Source, editable, not showing changes or a form: text may be put in. */
+  function canEditSource() {
+    return state.editorMode === 'edit' && !state.readOnly && !state.changes && !state.fill;
+  }
+
+  /**
+   * The host's slash commands (0.35.0): { commands(query) } giving rows { label, detail?,
+   * keywords?, text, block? } to list after Slate's own, where text is a string or a function
+   * giving one (or a promise of one), put in at the cursor. null takes them away.
+   */
+  function setSlashHost(host) {
+    if (host !== null && host !== undefined && typeof host !== 'object') throw new TypeError('setSlashHost requires an object or null.');
+    state.slashHost = host || null;
+  }
+
   function setWikiHost(host) {
     if (host !== null && host !== undefined && typeof host !== 'object') throw new TypeError('setWikiHost requires an object or null.');
     state.wikiHost = host || null;
@@ -5061,12 +5085,49 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
 
 
 
-  function updateDocumentStats() {
-    const text = el.markdownEditor.value || '';
-    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-    el.documentStats.textContent = `${words} word${words === 1 ? '' : 's'} · ${text.length} character${text.length === 1 ? '' : 's'}`;
+  // Word count (0.35.0): words and characters of the text after any front matter, and of the
+  // selection in Edit and Source. The status line shows them; hosts read getStats() or listen
+  // for `slate:stats`.
+  function countText(text) {
+    const words = text.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}'’_-]*/gu);
+    return { words: words ? words.length : 0, characters: [...text.replace(/\r?\n/g, '')].length };
   }
 
+  function bodyOf(text) {
+    const m = /^---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
+    return m ? text.slice(m[0].length) : text;
+  }
+
+  function getStats() {
+    const text = el.markdownEditor?.value || '';
+    const stats = countText(bodyOf(text));
+    const start = el.markdownEditor?.selectionStart ?? 0;
+    const end = el.markdownEditor?.selectionEnd ?? 0;
+    const selection = state.editorMode === 'edit' && end > start ? countText(text.slice(start, end)) : null;
+    return { ...stats, selection };
+  }
+
+  let statsTimer = 0;
+  let lastStats = '';
+  function scheduleStats() {
+    if (statsTimer) return;
+    statsTimer = window.setTimeout(() => {
+      statsTimer = 0;
+      updateDocumentStats();
+    }, 120);
+  }
+
+  function updateDocumentStats() {
+    const stats = getStats();
+    const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+    el.documentStats.textContent = stats.selection
+      ? `${stats.selection.words.toLocaleString()} of ${plural(stats.words, 'word')} · ${stats.selection.characters.toLocaleString()} of ${plural(stats.characters, 'character')}`
+      : `${plural(stats.words, 'word')} · ${plural(stats.characters, 'character')}`;
+    const key = JSON.stringify(stats);
+    if (key === lastStats) return;
+    lastStats = key;
+    dispatchEditorEvent('slate:stats', stats);
+  }
 
   function handleGlobalKeydown(event) {
     if (!(event.ctrlKey || event.metaKey)) return;
@@ -5564,7 +5625,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       if (generation !== state.changesGeneration) return;
     } else {
       if (!state.changesEditor) {
-        state.changesEditor = createSourceEditor(el.changesSource, { ariaLabel: 'Changes in the Markdown source' });
+        state.changesEditor = createSourceEditor(el.changesSource, { ariaLabel: 'Changes in the Markdown source', slashCommands: false, folding: false });
         state.changesEditor.readOnly = true;
       }
       const editor = state.changesEditor;
@@ -6425,6 +6486,41 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       revealAnchor(anchor) {
         return revealAnchor(anchor);
       },
+      /** The host's slash commands (see SlateSlashHost), or null (0.35.0). */
+      setSlashHost(host) {
+        setSlashHost(host);
+      },
+      /**
+       * Puts text at the cursor in Edit or Source mode as the person's own edit (0.35.0): a
+       * template, a date. `cursor` places the cursor from the start of the text (default: after
+       * it). false when the document can't take it (Preview, read only, comparing, filling in).
+       */
+      insertText(text, options = {}) {
+        if (!canEditSource()) return false;
+        el.markdownEditor.insertAsInput(String(text ?? ''), options.cursor);
+        el.markdownEditor.focus();
+        return true;
+      },
+      /**
+       * Replaces [[start, end, text], …] (offsets into getMarkdown()) in one undoable edit, as the
+       * person's own (0.35.0, Replace in a Find bar). false when it can't (see insertText) or the
+       * ranges overlap.
+       */
+      replaceRanges(ranges) {
+        if (!canEditSource() || !Array.isArray(ranges)) return false;
+        return el.markdownEditor.replaceRangesAsInput(ranges);
+      },
+      /** Folds every heading and list item in Edit and Source (0.35.0); unfoldAll() shows them again. */
+      foldAll() {
+        return state.editorMode === 'edit' && !state.plainText ? el.markdownEditor.foldAll() : false;
+      },
+      unfoldAll() {
+        return state.editorMode === 'edit' ? el.markdownEditor.unfoldAll() : false;
+      },
+      /** Words and characters of the document after its front matter, and of the selection (0.35.0). */
+      getStats() {
+        return getStats();
+      },
       /** The host that finds files named in ![[name]] (see SlateWikiHost), or null. */
       async setWikiHost(host) {
         setWikiHost(host);
@@ -6555,7 +6651,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       'getForm', 'isForm', 'startFill', 'endFill', 'isFilling', 'getFillState', 'getFormAnswers', 'setFormAnswers', 'checkForm', 'setFormProblems', 'setFormStatus', 'selectSourceRange', 'getSourceSelection', 'restoreView', 'setSourceHighlights', 'isDocumentComplete', 'getCompletionState',
       'onDocumentComplete', 'focus', 'setPlainText', 'isPlainText',
       'startCollab', 'stopCollab', 'isCollab', 'getSendableUpdates', 'receiveUpdates', 'setRemoteCursors',
-      'revealAnchor', 'setWikiHost'
+      'revealAnchor', 'setWikiHost',
+      'setSlashHost', 'insertText', 'replaceRanges', 'foldAll', 'unfoldAll', 'getStats'
     ];
     methodNames.forEach(name => {
       facade[name] = (...args) => mountedApi[name](...args);

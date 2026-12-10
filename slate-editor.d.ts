@@ -65,6 +65,39 @@ export interface SlateMountOptions {
   mathsUrl?: string;
   /** Finds and reads other notes and files for ![[embeds]] (0.33.0). */
   wikiHost?: SlateWikiHost | null;
+  /** The host's own slash commands, listed after Slate's (0.35.0). */
+  slashHost?: SlateSlashHost | null;
+}
+
+/**
+ * The host's side of slash commands (0.35.0). Typing / at the start of a line or after a space in
+ * Edit or Source lists Slate's own commands (headings, lists, to-do, callout, table, diagram, card,
+ * form field, code, maths, divider, highlight, footnote, today, time, link to note, embed file),
+ * then these rows. Slate narrows the list by what follows the /.
+ */
+export interface SlateSlashHost {
+  /** Rows for `query` (the text after /, maybe empty), or a promise of them. */
+  commands?(query: string): SlateSlashCommand[] | Promise<SlateSlashCommand[]>;
+}
+
+/** One of the host's slash commands (0.35.0). */
+export interface SlateSlashCommand {
+  label: string;
+  /** Shown dimmed after the label. */
+  detail?: string;
+  /** More words it is found by. */
+  keywords?: string;
+  /** What replaces the /query: text, or a function giving it (or a promise of it). */
+  text: string | (() => string | Promise<string>);
+  /** It starts on a line of its own (typed after other text, it goes on the next line). */
+  block?: boolean;
+}
+
+/** Words and characters (0.35.0): of the text after the front matter, and of the selection in Edit and Source (null when nothing is selected). */
+export interface SlateStats {
+  words: number;
+  characters: number;
+  selection: { words: number; characters: number } | null;
 }
 
 /** What an embed's name ends with (0.33.0): a picture, video, sound, PDF, other file, or a note. */
@@ -470,6 +503,25 @@ export interface SlateEditorApi {
   refreshCards(): void;
   /** Finds and reads other notes and files for ![[embeds]]; redraws Preview (0.33.0). */
   setWikiHost(host: SlateWikiHost | null): Promise<void>;
+  /** The host's slash commands (0.35.0), or null. */
+  setSlashHost(host: SlateSlashHost | null): void;
+  /**
+   * Puts `text` at the cursor (in place of the selection) in Edit or Source as the person's own
+   * edit (0.35.0): one undo, and `slate:change` fires. `cursor` places the cursor from the start of
+   * the text (default: after it). false in Preview, while read only, showing changes or filling in.
+   */
+  insertText(text: string, options?: { cursor?: number }): boolean;
+  /**
+   * Replaces [start, end, text] ranges (offsets into getMarkdown()) in one undoable edit, as the
+   * person's own (0.35.0, Replace in a Find bar). false when insertText would be, or ranges overlap.
+   */
+  replaceRanges(ranges: [number, number, string][]): boolean;
+  /** Folds every heading and list item in Edit and Source (0.35.0); false when nothing folded. */
+  foldAll(): boolean;
+  /** Shows every folded part again (0.35.0). */
+  unfoldAll(): boolean;
+  /** Words and characters (0.35.0). `slate:stats` fires with the same when they change. */
+  getStats(): SlateStats;
   /**
    * Shows a heading ("#Heading", "#Heading#Subheading") or block ("#^id") of this note in any mode,
    * as Document Nav does; false when it isn't there. A host calls it after opening [[note#heading]] (0.33.0).

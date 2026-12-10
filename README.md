@@ -115,6 +115,7 @@ const editor = await window.SlateMarkdownEditor.mount(host, {
   languagesUrl: '',             // where languages/languages.js is; default: next to slate.js
   mathsUrl: '',                 // where maths/maths.js is; default: next to slate.js (0.33.0)
   wikiHost: null,               // finds and reads other notes for embeds (see Obsidian Markdown)
+  slashHost: null,              // the host's own slash commands (see Keyboard, 0.35.0)
   cardHost: null,               // answers dashboard cards (see Dashboard cards)
 });
 ```
@@ -228,6 +229,22 @@ With `suggest`, typing `[[` (or `![[`) in Edit or Source opens a list of the row
 
 Give `read` only notes the reader may open: an embed shows whatever it returns. Slate shows "Can't show" for a file without an address and "This note can't be shown." when `read` gives nothing.
 
+### Keyboard: slash commands, folding, word count (0.35.0)
+
+**Slash commands.** In Edit and Source, `/` at the start of a line or after a space opens a list: headings 1 to 3, to-do, bulleted and numbered lists, quote, callout, table, diagram, dashboard card, form field, code block, maths, divider, highlight, footnote, today's date, the time, and (with `wikiHost.suggest`) link to note and embed file. Typing narrows it (`/todo` finds "To-do"); Enter or a click puts the block in place of the `/word`, block commands on a line of their own. Nothing opens inside code. A host adds its own rows after Slate's with `slashHost` (or `setSlashHost()`):
+
+```javascript
+editor.setSlashHost({
+  commands: query => [{ label: 'Template: Meeting', detail: 'Templates/Meeting.md', block: true, text: () => fetchTemplateText() }],
+});
+```
+
+`text` may be a string, or a function giving one (or a promise of one), called only when the row is picked.
+
+**Folding.** Headings fold down to the next heading of the same or a higher level, list items over their indented children (never inside code). A ▾ in the gutter shows on hover; Ctrl+Shift+[ folds where the cursor is and Ctrl+Shift+] unfolds; `foldAll()` and `unfoldAll()` do the whole note.
+
+**Word count.** The status bar shows words and characters of the note after its front matter, and "2 of 6 words · 9 of 33 characters" while text is selected. `getStats()` gives the same and `slate:stats` fires when they change.
+
 ### `outlinePanel`
 
 `true` (default) shows Slate's own document navigation panel and its gutter button. Set it to `false` when the host draws the outline itself: the panel and gutter are hidden, and the host builds its own from `getOutline()` and the `slate:outline` event, calling `revealLine(line)` when a heading is clicked. `outlineOpen`, `setOutlineOpen()` and Ctrl+Shift+O still track whether the outline should be shown, and `slate:outline-toggle` reports changes.
@@ -308,6 +325,11 @@ setChangesToggle(handler | null)  // a "± Changes" toolbar toggle; on calls han
 setCardHost(host | null)          // answers dashboard cards (see Dashboard cards)
 setWikiHost(host | null)          // finds and reads other notes for embeds (0.33.0, see Obsidian Markdown)
 revealAnchor('#heading' | '#^id') // show a heading or block of this note, in any mode; false if it isn't there (0.33.0)
+setSlashHost(host | null)         // the host's own slash commands (0.35.0, see Keyboard)
+insertText(text, { cursor? })     // put text at the cursor in Edit or Source as the person's own edit, one undo (0.35.0)
+replaceRanges([[start, end, text], …])  // replace ranges of getMarkdown() in one undoable edit (0.35.0)
+foldAll() / unfoldAll()           // fold or unfold every heading and list item (0.35.0)
+getStats()                        // { words, characters, selection: { words, characters } | null } (0.35.0)
 refreshCards()                    // ask the host for every card's data again now
 isDocumentComplete()
 getCompletionState()
@@ -449,6 +471,14 @@ A `#tag` clicked in Preview, or Ctrl+clicked in Edit; the host may search for it
 ```javascript
 host.addEventListener('slate:tag', event => {
   searchFor(`#${event.detail.tag}`); // tag without the #, such as "area/home"
+});
+```
+
+### Word count changed (0.35.0)
+
+```javascript
+host.addEventListener('slate:stats', event => {
+  const { words, characters, selection } = event.detail; // as getStats()
 });
 ```
 
