@@ -44,6 +44,10 @@ jobs:
         run: node test/wiki-suggest-check.mjs
       - name: Verify slash commands, folding and word count
         run: node test/keyboard-check.mjs
+      - name: Verify typed properties (shared fixture)
+        run: node test/properties-check.mjs
+      - name: Verify the property panel in Edit
+        run: node test/front-matter-check.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: slate-component

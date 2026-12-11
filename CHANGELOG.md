@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.36.0 - Typed properties and editable grids (2026-12-11)
+
+- **Property panel** (release F of Collumii's Obsidian parity plan): Edit shows a note's front matter as a panel of typed rows (tick, date, number, choice, list, text) with remove, **+ Add** (names other notes use offered) and **Edit as text** (the YAML, as clicking the old "Properties ▸ N settings" line did). A change rewrites only its line, keeps the rest and the line endings, is one undo, and is refused while read only. New `src/properties.js` (spec parsing, minimal front matter rewrite, type guessing), shared with Slate Viewer through `SlateMarkdownEditor.properties`.
+- **Declared types**: a template's `properties:` block (`name: type [a|b|c] [read-only]`); Metatrash answers the declared and used properties of a folder, which the host passes through the new optional `cardHost.properties(source)`.
+- **Editable grids**: `edit: yes` on a folder `show: grid` card edits cells in place through the new optional `cardHost.setProperties(file, set, remove)`; ticks flip at once, choices are a list, Escape cancels, errors show as a toast. `edit` with `sql:` is a card error; `parseCard(...).grid.edit` is new.
+- `src/slate.js`, `src/live-preview.js`, `src/cards.js`, `slate.css`, `slate-editor.d.ts` (`SlateCardHost.properties`/`setProperties`, `SlateProperty*` types, `SlateEditorFacade.properties`), README (**Properties and editable grids**). `APP_VERSION` 0.36.0.
+- `test/properties-check.mjs` (new, fixture `test/fixtures/properties.json` shared with Metatrash and Slate Viewer), `test/front-matter-check.mjs` (panel edits and remove, now in the release workflow) and `test/cards-check.mjs` (an editable lens). Claude ran every check in `test/`; all passed. See docs/release-0.36.0.md.
+
 ## 0.35.0 - Keyboard: slash commands, folding, word count (2026-12-10)
 
 - **Slash commands** (release C of Collumii's Obsidian parity plan): in Edit and Source, `/` at the start of a line or after a space lists headings 1 to 3, to-do, bulleted and numbered lists, quote, callout, table, diagram, dashboard card, form field, code block, maths, divider, highlight, footnote, today's date, the time, and (with `wikiHost.suggest`) link to note and embed file, narrowed as you type (`/todo` finds "To-do"). Nothing opens inside code. The host adds rows after Slate's through the new `slashHost` mount option or `setSlashHost()` (`{ commands(query) }` giving `{ label, detail?, keywords?, text, block? }`, `text` a string or a function called only when picked); Slate Viewer lists a folder's templates there. New `src/slash-commands.js`; `src/wiki-suggest.js` now builds one completion list for `[[` and `/` (`editorCompletions`).

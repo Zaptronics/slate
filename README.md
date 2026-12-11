@@ -183,6 +183,7 @@ group: type
 | `where` | Conditions on fields, as in forms' `show-if`, separated by `;`. `@me` is the viewer and `today` today's date. |
 | `group` | The field to split by (needed by pie, bar and line). |
 | `measure` | `count` (default), or `sum`, `avg`, `min` or `max` of a field, such as `sum hours`. |
+| `edit` | `yes` makes a folder grid's cells editable (0.36.0, see **Properties and editable grids**). |
 | `sort`, `limit`, `columns` | Rows by `field` (`-field` largest first); groups by `value` or `group` (`-` first for descending; default largest value first, and a line's groups in order). `limit` is 1 to 500; `columns` the fields a list or table shows. |
 | `show-if` | When the card shows, from `@count`, `@time`, `@today`, `@weekday`, `@me` and `@done`, such as `@count>0` or `@weekday=Mon|Fri; @time>=16:00`. |
 
@@ -244,6 +245,40 @@ editor.setSlashHost({
 **Folding.** Headings fold down to the next heading of the same or a higher level, list items over their indented children (never inside code). A ▾ in the gutter shows on hover; Ctrl+Shift+[ folds where the cursor is and Ctrl+Shift+] unfolds; `foldAll()` and `unfoldAll()` do the whole note.
 
 **Word count.** The status bar shows words and characters of the note after its front matter, and "2 of 6 words · 9 of 33 characters" while text is selected. `getStats()` gives the same and `slate:stats` fires when they change.
+
+### Properties and editable grids (0.36.0)
+
+**Typed properties.** In Edit, a note's front matter is a panel of its properties: one row per key with a control that fits its type (a tick box, a date, a number, a list of choices, or text), a × to remove it, **+ Add** to add one (names other notes use are offered) and **Edit as text** for the YAML itself. A change rewrites only that key's line, keeps the others and their line endings, and is one undo. Types come from the host (`cardHost.properties`, below); without one, Slate guesses from the value.
+
+A template declares types in a `properties:` block of its front matter, one line per property, `name: type [options] [read-only]`:
+
+```yaml
+---
+properties:
+  status: choice open|waiting|done
+  due: date
+  hours: number
+  done: tick
+  tags: list
+  owner: text read-only
+---
+```
+
+Types are `text`, `number`, `date`, `time`, `tick`, `list` and `choice` (`checkbox` and `boolean` mean `tick`, `tags` and `multitext` mean `list`, `select` means `choice`). A read-only property shows its value but can't be changed or removed in the panel or a grid. `properties` belongs to the template: a file made from it doesn't get the block.
+
+**Editable grids.** A `show: grid` card over a folder (`source:`, not `sql:`) with `edit: yes` is a lens on its notes: clicking a cell (or Enter or F2 on it) edits that property, a tick flips at once, Enter or leaving the cell saves and Escape cancels. The first column (the note's link) and `file`, `folder`, `name` and `line` never edit.
+
+The host supplies both through two optional `cardHost` functions:
+
+```javascript
+editor.setCardHost({
+  ...host,
+  async properties(source) { /* { declared: [{ name, type, options?, readOnly? }], used: [{ name, type, count }] } for the folder */ },
+  async setProperties(file, set, remove) { /* change the front matter of file (a space path, as the query answered it) */ },
+});
+```
+
+`setProperties` gets values already typed (numbers, `true`/`false`, arrays for lists). Slate Viewer reads the note, applies `SlateMarkdownEditor.properties.set(text, set, remove)` (the same minimal rewrite the panel uses) and writes it back only if the note hasn't changed meanwhile. `SlateMarkdownEditor.properties` also has `read`, `rows`, `templateProperties`, `typedValue`, `inferType` and `types`. `test/properties-check.mjs` runs the shared fixture `test/fixtures/properties.json` (Metatrash and Slate Viewer run the same file); `test/front-matter-check.mjs` and `test/cards-check.mjs` check the panel and the grid in a browser.
 
 ### `outlinePanel`
 

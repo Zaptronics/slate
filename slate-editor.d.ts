@@ -202,6 +202,58 @@ export interface SlateCardHost {
   /** A receipt, or { problems } when the server refuses answers. */
   submit(path: string, answers: Record<string, unknown>): Promise<{ problems?: SlateFormProblem[]; message?: string } | unknown>;
   open?(path: string): void;
+  /**
+   * Note properties (0.36.0) for `source` (a folder as a card names it; './' is the open note's
+   * folder): the types its templates declare and the names the space's notes use. Slate's property
+   * editor in Edit and editable grids use it; without it they guess types from the values.
+   */
+  properties?(source: string): Promise<SlatePropertyInfo | null>;
+  /**
+   * Writes property changes into a note's front matter (0.36.0; an editable grid, edit: yes).
+   * `file` is a space path, as a query row gives it; `set` replaces or adds keys, `remove` takes
+   * them out. SlateMarkdownEditor.properties.set does the text change.
+   */
+  setProperties?(file: string, set: Record<string, SlatePropertyValue>, remove?: string[]): Promise<unknown>;
+}
+
+/** A property's value as written: text, a number, a tick, a list, or '' / null for none. */
+export type SlatePropertyValue = string | number | boolean | string[] | null;
+
+/** Property types (0.36.0). */
+export type SlatePropertyType = 'text' | 'number' | 'date' | 'time' | 'tick' | 'list' | 'choice';
+
+/** A property a template declares in its properties: block (0.36.0). */
+export interface SlatePropertySpec {
+  name: string;
+  type: SlatePropertyType;
+  options?: string[];
+  readOnly?: boolean;
+}
+
+/** The host's answer about properties (Metatrash GET .../properties, 0.132.0). */
+export interface SlatePropertyInfo {
+  declared: SlatePropertySpec[];
+  used: { name: string; type: SlatePropertyType; count: number }[];
+}
+
+/** A note's property as read from its front matter (0.36.0). */
+export interface SlateProperty {
+  name: string;
+  /** Text, or the items of a list. */
+  value: string | string[];
+  list: boolean;
+}
+
+/** Reading and changing note properties as Slate does (SlateMarkdownEditor.properties, 0.36.0). */
+export interface SlateProperties {
+  read(text: string): SlateProperty[];
+  /** text with front matter keys set and removed; everything else as it was. */
+  set(text: string, set?: Record<string, SlatePropertyValue>, remove?: string[]): string;
+  rows(text: string, info: SlatePropertyInfo | null): (SlateProperty & { type: SlatePropertyType; options?: string[]; readOnly: boolean; declared: boolean; missing?: boolean })[];
+  templateProperties(text: string): SlatePropertySpec[];
+  typedValue(type: SlatePropertyType, raw: unknown): SlatePropertyValue;
+  inferType(values: (string | string[])[]): SlatePropertyType;
+  types: readonly SlatePropertyType[];
 }
 
 export interface SlateOutlineHeading {
@@ -543,6 +595,8 @@ export interface SlateEditorFacade {
   readonly host?: Element;
   mount(target: Element | string, options?: SlateMountOptions): Promise<SlateEditorApi>;
   setAttachmentHandler(handler: SlateAttachmentHandler | null): void;
+  /** Note properties (0.36.0). */
+  readonly properties?: SlateProperties;
 }
 
 declare global {

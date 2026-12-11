@@ -17,7 +17,8 @@
 //
 // A grid (Slate 0.30.0, Metatrash 0.114.0) is a table to browse: `show: grid` with a source or sql,
 // and `page-size`, `search` (columns the search box looks in) and `filters` (columns with a choice of
-// values). A sql grid asks the host for one page at a time, so Metatrash pages, sorts and filters
+// values). With `edit: yes` (0.36.0) a grid over a folder of notes edits their properties in place:
+// the host's setProperties writes each change into the note's front matter (a Lens in Slate Viewer). A sql grid asks the host for one page at a time, so Metatrash pages, sorts and filters
 // with SQL; a source grid gets its rows once and pages them here.
 //
 // This file reads a card and its show-if conditions; slate.js draws it with data from the host
@@ -26,8 +27,8 @@
 export const CARD_SHOWS = ['count', 'list', 'table', 'grid', 'pie', 'bar', 'line', 'markdown', 'form'];
 export const CARD_SIZES = ['normal', 'wide', 'full'];
 export const QUERY_SHOWS = new Set(['count', 'list', 'table', 'pie', 'bar', 'line']);
-const KEYS = new Set(['title', 'size', 'show', 'source', 'sql', 'where', 'group', 'measure', 'sort', 'limit', 'columns', 'show-if', 'page-size', 'search', 'filters']);
-const GRID_KEYS = ['page-size', 'search', 'filters'];
+const KEYS = new Set(['title', 'size', 'show', 'source', 'sql', 'where', 'group', 'measure', 'sort', 'limit', 'columns', 'show-if', 'page-size', 'search', 'filters', 'edit']);
+const GRID_KEYS = ['page-size', 'search', 'filters', 'edit'];
 export const GRID_PAGE = 25;
 export const GRID_MAX_PAGE = 200;
 const MAX_SQL = 8000;
@@ -47,7 +48,7 @@ export function parseCard(lines) {
     const match = line.match(/^\s*([A-Za-z][A-Za-z-]*)\s*:\s*(.*?)\s*$/);
     if (!match) return { error: `Line ${index + 1} should be key: value, such as show: pie.` };
     const key = match[1].toLowerCase();
-    if (!KEYS.has(key)) return { error: `${match[1]} is not a card key; use title, size, show, source, sql, where, group, measure, sort, limit, columns, show-if, or page-size, search and filters on a grid.` };
+    if (!KEYS.has(key)) return { error: `${match[1]} is not a card key; use title, size, show, source, sql, where, group, measure, sort, limit, columns, show-if, or page-size, search, filters and edit on a grid.` };
     if (Object.hasOwn(card.keys, key)) return { error: `${key} is given twice.` };
     card.keys[key] = match[2];
   }
@@ -117,7 +118,11 @@ function parseGrid(keys) {
   const search = names(keys.search);
   const filters = names(keys.filters);
   if (search.length > 20 || filters.length > 20) return { error: 'A grid searches and filters at most 20 columns.' };
-  return { pageSize, search, filters };
+  // edit: yes (0.36.0): a grid over a folder of notes edits their properties in place.
+  const edit = String(keys.edit ?? 'no').trim().toLowerCase();
+  if (!['yes', 'no', 'true', 'false'].includes(edit)) return { error: 'edit is yes or no.' };
+  if ((edit === 'yes' || edit === 'true') && keys.sql !== undefined) return { error: 'edit: yes is for a grid over a folder of notes (source:), not sql.' };
+  return { pageSize, search, filters, edit: edit === 'yes' || edit === 'true' };
 }
 
 /**

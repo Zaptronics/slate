@@ -696,6 +696,29 @@
 }
 .slate-editor-host .cm-slate-front-matter .front-matter-line:hover{ background: rgba(127,127,127,.12); }
 .slate-editor-host .cm-slate-front-matter .front-matter-title{ margin: .35em 0 0; }
+/* Edit: front matter as typed properties (0.36.0). */
+.slate-editor-host .slate-properties{ font-size: .9em; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px 8px; margin: 2px 0 6px; }
+.slate-editor-host .slate-properties-head{ display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.slate-editor-host .slate-properties-title{ font-weight: 600; color: var(--text-muted); font-size: .9em; letter-spacing: .02em; flex: 1; }
+.slate-editor-host .slate-property-add{ font: inherit; font-size: .85em; padding: 1px 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; }
+.slate-editor-host .slate-properties-list{ display: grid; grid-template-columns: minmax(90px, max-content) 1fr auto; gap: 4px 10px; align-items: center; }
+.slate-editor-host .slate-property{ display: contents; }
+.slate-editor-host .slate-property-name{ color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slate-editor-host .slate-property.is-missing .slate-property-name{ font-style: italic; opacity: .75; }
+.slate-editor-host .slate-property-value{ font: inherit; min-width: 0; padding: 3px 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: inherit; }
+.slate-editor-host .slate-property-value[type=checkbox]{ justify-self: start; width: 16px; height: 16px; }
+.slate-editor-host .slate-property-value:hover:not(:disabled),
+.slate-editor-host .slate-property-value:focus{ border-color: var(--border); background: var(--panel, transparent); }
+.slate-editor-host .slate-property-value:disabled{ opacity: .7; }
+.slate-editor-host .slate-property-remove{ font: inherit; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; padding: 0 4px; opacity: 0; }
+.slate-editor-host .slate-property:hover .slate-property-remove,
+.slate-editor-host .slate-property-remove:focus-visible{ opacity: 1; }
+.slate-editor-host .slate-property-new{ grid-column: 1 / -1; font: inherit; padding: 3px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel, transparent); color: inherit; }
+/* A grid's editable cells (0.36.0). */
+.slate-editor-host .slate-grid-table td.is-editable{ cursor: text; }
+.slate-editor-host .slate-grid-table td.is-editable:hover{ outline: 1px dashed var(--border); outline-offset: -2px; }
+.slate-editor-host .slate-grid-table .slate-grid-cell-editor{ font: inherit; width: 100%; min-width: 6em; box-sizing: border-box; padding: 2px 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--panel, transparent); color: inherit; }
+.slate-editor-host .slate-grid-table td.is-saving{ opacity: .55; }
 
 .slate-editor-host .live-block.is-active:not(.is-image-block):not(.is-video-block){
   min-height: 1.7em;

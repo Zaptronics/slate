@@ -4,6 +4,7 @@ import { colourCodeBlocks, languageForFile } from './code-languages.js';
 import { markWordChanges, planChanges } from './changes.js';
 import { watchPlayer } from './video-bridge.js';
 import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, gridPage, gridValues, parseCard, sortRows, sqlCardResult } from './cards.js';
+import { propertyRows, readProperties, setProperties, templateProperties, typedValue, inferPropertyType, PROPERTY_TYPES } from './properties.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
 import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText, splitFrontMatter } from './forms.js';
 import {
@@ -19,7 +20,7 @@ import {
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.35.0';
+  const APP_VERSION = '0.36.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -234,6 +235,8 @@ import {
     enumerable: true,
     get() { return mountedApi?.documentComplete || false; },
   });
+  // Note properties (0.36.0) for hosts: read and change a note's front matter as Slate does.
+  facade.properties = Object.freeze({ read: readProperties, set: setProperties, rows: propertyRows, templateProperties, typedValue, inferType: inferPropertyType, types: PROPERTY_TYPES });
   window.SlateMarkdownEditor = facade;
 
   if (document.readyState === 'loading') {
@@ -1933,19 +1936,162 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     return out;
   }
 
+  // ---- Properties (0.36.0) -----------------------------------------------------------------
+  // The host's answer about properties for the open note's folder ({ declared, used }, from
+  // cardHost.properties('./')): types the folder's templates declare, names the space uses. Kept
+  // a minute, so typing doesn't ask again.
+  let propertyInfo = { at: 0, value: null, pending: null };
+
+  function cachedPropertyInfo() {
+    return Date.now() - propertyInfo.at < 60000 ? propertyInfo.value : null;
+  }
+
+  function loadPropertyInfo() {
+    const host = state.cardHost;
+    if (typeof host?.properties !== 'function') return Promise.resolve(null);
+    if (cachedPropertyInfo()) return Promise.resolve(propertyInfo.value);
+    if (!propertyInfo.pending) {
+      propertyInfo.pending = Promise.resolve(host.properties('./'))
+        .then(value => { propertyInfo = { at: Date.now(), value: value || null, pending: null }; return propertyInfo.value; })
+        .catch(() => { propertyInfo = { at: Date.now(), value: null, pending: null }; return null; });
+    }
+    return propertyInfo.pending;
+  }
+
+  /** Forget the host's answer (another document, another folder). */
+  function resetPropertyInfo() {
+    propertyInfo = { at: 0, value: null, pending: null };
+  }
+
+  function propertyPanel(source) {
+    const panel = document.createElement('div');
+    panel.className = 'slate-properties';
+    const info = cachedPropertyInfo();
+    fillPropertyPanel(panel, source, info);
+    if (!info && typeof state.cardHost?.properties === 'function') {
+      // The editor may draw the widget again before the answer comes, so fill every panel still
+      // waiting, not only this one.
+      waitingPanels.set(panel, source);
+      loadPropertyInfo().then(fillWaitingPanels);
+    }
+    panelSources.set(panel, source);
+    return panel;
+  }
+  const waitingPanels = new Map();
+  const panelSources = new WeakMap();
+  function fillWaitingPanels(value) {
+    for (const [waiting, text] of [...waitingPanels]) {
+      waitingPanels.delete(waiting);
+      if (value && waiting.isConnected) fillPropertyPanel(waiting, text, value);
+    }
+  }
+
+  function propertyControl(row) {
+    const label = `${row.name}`;
+    let control;
+    if (row.type === 'tick') {
+      control = document.createElement('input');
+      control.type = 'checkbox';
+      control.checked = /^(true|yes)$/i.test(String(row.value).trim());
+    } else if (row.type === 'choice') {
+      control = document.createElement('select');
+      const value = String(row.value ?? '');
+      const options = ['', ...(row.options || [])];
+      if (value && !options.includes(value)) options.push(value);
+      for (const o of options) {
+        const option = document.createElement('option');
+        option.value = o;
+        option.textContent = o || '—';
+        control.append(option);
+      }
+      control.value = value;
+    } else {
+      control = document.createElement('input');
+      const value = Array.isArray(row.value) ? row.value.join(', ') : String(row.value ?? '');
+      if (row.type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(value || '0000-00-00')) control.type = 'date';
+      else if (row.type === 'time' && /^(\d{1,2}:\d{2}(:\d{2})?)?$/.test(value)) control.type = 'time';
+      else if (row.type === 'number' && /^([+-]?(\d+\.?\d*|\.\d+))?$/.test(value)) control.type = 'number';
+      else control.type = 'text';
+      if (control.type === 'number') control.step = 'any';
+      if (row.type === 'list') control.placeholder = 'a, b, c';
+      control.value = value;
+    }
+    control.className = 'slate-property-value';
+    control.dataset.property = row.name;
+    control.dataset.type = row.type;
+    control.setAttribute('aria-label', label);
+    if (row.readOnly) {
+      control.disabled = true;
+      control.title = 'Read-only: the template says so';
+    }
+    return control;
+  }
+
+  function fillPropertyPanel(panel, source, info) {
+    const rows = propertyRows(source, info);
+    const head = document.createElement('div');
+    head.className = 'slate-properties-head';
+    const title = document.createElement('span');
+    title.className = 'slate-properties-title';
+    title.textContent = 'Properties';
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'slate-property-add';
+    add.textContent = '+ Add';
+    add.title = 'Add a property';
+    const asText = document.createElement('button');
+    asText.type = 'button';
+    asText.className = 'slate-properties-text front-matter-line';
+    asText.textContent = 'Edit as text';
+    asText.title = 'Show the front matter as text';
+    head.append(title, add, asText);
+    const list = document.createElement('div');
+    list.className = 'slate-properties-list';
+    for (const row of rows) {
+      const item = document.createElement('div');
+      item.className = 'slate-property';
+      if (row.missing) item.classList.add('is-missing');
+      item.dataset.property = row.name;
+      const name = document.createElement('span');
+      name.className = 'slate-property-name';
+      name.textContent = row.name;
+      name.title = `${row.name} (${row.type}${row.declared ? ', from the template' : ''})`;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'slate-property-remove';
+      remove.dataset.property = row.name;
+      remove.textContent = '×';
+      remove.title = `Remove ${row.name}`;
+      remove.setAttribute('aria-label', `Remove ${row.name}`);
+      // A row without × keeps its cell, so the rows below stay in their columns.
+      const end = row.readOnly || row.missing ? document.createElement('span') : remove;
+      item.append(name, propertyControl(row), end);
+      list.append(item);
+    }
+    // The names other notes use, offered when adding one.
+    const names = document.createElement('datalist');
+    names.id = `slate-property-names-${Math.random().toString(36).slice(2, 8)}`;
+    const have = new Set(rows.map(r => r.name));
+    for (const u of [...(info?.declared || []), ...(info?.used || [])]) {
+      if (have.has(u.name)) continue;
+      have.add(u.name);
+      const option = document.createElement('option');
+      option.value = u.name;
+      names.append(option);
+    }
+    panel.dataset.names = names.id;
+    panel.replaceChildren(head, list, names);
+  }
+
   function renderLiveWidget(block) {
     const element = document.createElement('div');
     element.className = 'live-block is-rendered';
     element.dataset.source = block.source;
     if (block.type === 'frontmatter') {
+      // Front matter as typed properties (0.36.0): a row per key with an editor for its type,
+      // which live-preview.js writes back into the text; "Edit as text" shows the YAML.
       element.classList.add('cm-slate-front-matter');
-      const { keys } = splitFrontMatter(block.source);
-      const count = keys ? Object.keys(keys).length : 0;
-      const line = document.createElement('div');
-      line.className = 'front-matter-line';
-      line.title = 'Click to show and edit the front matter';
-      line.textContent = `Properties ▸${count ? ` ${count} ${count === 1 ? 'setting' : 'settings'}` : ''}`;
-      element.appendChild(line);
+      element.appendChild(propertyPanel(block.source));
       if (block.heading) {
         const heading = document.createElement('h1');
         heading.className = 'front-matter-title';
@@ -2119,7 +2265,18 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       throw new TypeError('setCardHost requires an object with query, read, notices, acknowledge and submit, or null.');
     }
     state.cardHost = host || null;
+    resetPropertyInfo();
     if (!mountHost) return;
+    // Property panels already drawn take the new host's types.
+    for (const panel of mountHost.querySelectorAll('.slate-properties')) {
+      const source = panelSources.get(panel);
+      if (source === undefined) continue;
+      fillPropertyPanel(panel, source, null);
+      if (typeof state.cardHost?.properties === 'function') {
+        waitingPanels.set(panel, source);
+        loadPropertyInfo().then(fillWaitingPanels);
+      }
+    }
     for (const element of mountHost.querySelectorAll('.slate-card[data-card-started]')) delete element.dataset.cardStarted;
     hydrateCards(mountHost);
   }
@@ -2552,7 +2709,12 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       message.textContent = view.search || Object.values(view.filters).some(Boolean) ? 'Nothing matches.' : 'Nothing to show.';
       parts.push(message);
     } else {
-      parts.push(gridTable(card, data, view, redraw));
+      if (card.grid.edit && !view.propertyInfo && typeof host.properties === 'function' && typeof host.setProperties === 'function') {
+        // Types the folder's template declares, asked once per grid.
+        view.propertyInfo = await Promise.resolve(host.properties(card.source)).catch(() => ({ declared: [], used: [] })) || { declared: [], used: [] };
+        if (stale()) return;
+      }
+      parts.push(gridTable(card, data, view, redraw, host));
     }
     const size = card.grid.pageSize;
     if (data.total > size || view.offset > 0) {
@@ -2588,7 +2750,80 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     body.replaceChildren(...parts);
   }
 
-  function gridTable(card, data, view, redraw) {
+  // Columns a grid never edits: what Metatrash adds to each row, not the note's front matter.
+  const GRID_FIXED_COLUMNS = new Set(['file', 'folder', 'name', 'line']);
+
+  /** How a grid cell edits (0.36.0): { type, options } from the template, or null when it doesn't. */
+  function gridCellEditing(card, view, column, host) {
+    if (!card.grid.edit || typeof host?.setProperties !== 'function') return null;
+    const declared = (view.propertyInfo?.declared || []).find(p => p.name === column);
+    if (declared) return declared.readOnly ? null : declared;
+    if (GRID_FIXED_COLUMNS.has(column)) return null;
+    const used = (view.propertyInfo?.used || []).find(p => p.name === column);
+    return { name: column, type: used?.type || 'text' };
+  }
+
+  /** Opens an editor in a grid cell; saving writes the note's front matter through the host. */
+  function editGridCell(cell, row, column, editing, view, redraw, host) {
+    if (cell.querySelector('.slate-grid-cell-editor')) return;
+    const before = String(row.values[column] ?? '');
+    const save = async value => {
+      const written = typedValue(editing.type === 'choice' ? 'text' : editing.type, value);
+      const shown = Array.isArray(written) ? written.join(', ') : String(written);
+      if (shown === before) { redraw(); return; }
+      cell.classList.add('is-saving');
+      try {
+        await host.setProperties(row.file, { [column]: written });
+        row.values[column] = shown;
+        view.stale = true;
+      } catch (error) {
+        showToast(error?.message || String(error), true);
+      }
+      redraw();
+    };
+    if (editing.type === 'tick') {
+      // A tick flips at once.
+      save(!/^(true|yes)$/i.test(before.trim()));
+      return;
+    }
+    let input;
+    if (editing.type === 'choice') {
+      input = document.createElement('select');
+      const options = ['', ...(editing.options || [])];
+      if (before && !options.includes(before)) options.push(before);
+      for (const o of options) {
+        const option = document.createElement('option');
+        option.value = o;
+        option.textContent = o || '—';
+        input.append(option);
+      }
+    } else {
+      input = document.createElement('input');
+      input.type = editing.type === 'date' && /^(\d{4}-\d{2}-\d{2})?$/.test(before) ? 'date'
+        : editing.type === 'number' && /^([+-]?(\d+\.?\d*|\.\d+))?$/.test(before) ? 'number' : 'text';
+      if (input.type === 'number') input.step = 'any';
+    }
+    input.className = 'slate-grid-cell-editor';
+    input.value = before;
+    input.setAttribute('aria-label', `${column} of ${row.values.name || row.file}`);
+    let finished = false;
+    const finish = keep => {
+      if (finished) return;
+      finished = true;
+      if (keep) save(input.value);
+      else redraw();
+    };
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+      if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+    if (input.tagName === 'SELECT') input.addEventListener('change', () => finish(true));
+    cell.replaceChildren(input);
+    input.focus();
+  }
+
+  function gridTable(card, data, view, redraw, host) {
     const table = document.createElement('table');
     table.className = 'slate-card-table slate-grid-table';
     const head = table.createTHead().insertRow();
@@ -2617,6 +2852,16 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
         if (i === 0 && row.file && !row.line) cell.append(cardFileLink(text || row.values.name || row.file, row.file));
         else cell.textContent = text;
         if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(String(text).trim())) cell.className = 'is-number';
+        // An editable grid (0.36.0): a click edits the cell, Enter or leaving it saves.
+        const editing = !(i === 0 && row.file && !row.line) && row.file && !row.line ? gridCellEditing(card, view, column, host) : null;
+        if (editing) {
+          cell.classList.add('is-editable');
+          cell.tabIndex = 0;
+          cell.title = editing.type === 'tick' ? 'Click to tick or untick' : 'Click to edit';
+          const open = () => editGridCell(cell, row, column, editing, view, redraw, host);
+          cell.addEventListener('click', event => { if (!event.target.closest('a, input, select')) open(); });
+          cell.addEventListener('keydown', event => { if ((event.key === 'Enter' || event.key === 'F2') && event.target === cell) { event.preventDefault(); open(); } });
+        }
       });
     }
     const frame = document.createElement('div');
@@ -6375,6 +6620,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
         const note = selectedNote();
         if (!note) return;
         if (state.compare) finishCompare('replaced');
+        // Another document may be in another folder, with other templates.
+        resetPropertyInfo();
         note.content = ensureTrailingBlankLine(String(markdown ?? ''));
         note.updatedAt = Date.now();
         el.markdownEditor.replaceDocument(note.content);

@@ -30,7 +30,7 @@ assert.match(parseCard(['show: table', 'sql:']).error, /missing/);
   assert.equal(sqlCardResult({ show: 'table' }, { fields: ['t', 'n'], rows }).groups.length, 0);
 }
 // Grids (0.30.0).
-assert.deepEqual(parseCard(['show: grid', 'sql: SELECT * FROM visits', 'page-size: 10', 'search: day, place', 'filters: place']).grid, { pageSize: 10, search: ['day', 'place'], filters: ['place'] });
+assert.deepEqual(parseCard(['show: grid', 'sql: SELECT * FROM visits', 'page-size: 10', 'search: day, place', 'filters: place']).grid, { pageSize: 10, search: ['day', 'place'], filters: ['place'], edit: false });
 assert.equal(parseCard(['show: grid', 'source: jobs/']).query.limit, 500);
 assert.equal(parseCard(['show: grid', 'source: jobs/']).grid.pageSize, 25);
 assert.match(parseCard(['show: grid', 'source: jobs/', 'page-size: 500']).error, /page-size/);
@@ -92,6 +92,7 @@ const markdown = [
   '```card', 'title: Broken SQL', 'show: table', 'sql: SELECT * FROM fail', '```', '',
   '```card', 'title: Visits grid', 'size: full', 'show: grid', 'sql: SELECT day, people, place FROM visits', 'page-size: 25', 'search: day', 'filters: place', '```', '',
   '```card', 'title: Jobs grid', 'show: grid', 'source: jobs/', 'columns: title, type, hours', 'page-size: 2', 'search: title', 'filters: type', '```', '',
+  '```card', 'title: Jobs lens', 'show: grid', 'source: jobs/', 'columns: title, state, hours, urgent', 'edit: yes', '```', '',
   'After the cards.', '',
 ].join('\n');
 
@@ -179,9 +180,33 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.slate-card[aria-label="Jobs grid"] tbody tr').length === 1);
   assert.equal(await jg.locator('.slate-card-link').textContent(), 'Service boiler');
 
-  // Sorting a table by a header.
+  // An editable grid (0.36.0): a click edits a cell; saving writes through host.setProperties.
+  const lens = page.locator('.slate-card[aria-label="Jobs lens"]');
+  await lens.locator('td.is-editable').first().waitFor();
+  assert.equal(await lens.locator('tbody tr:first-child td.is-editable').count(), 3, 'lens: state, hours, urgent editable; title (the link) is not');
+  await lens.locator('tbody tr:first-child td:nth-child(3)').click();
+  const hours = lens.locator('.slate-grid-cell-editor');
+  assert.equal(await hours.getAttribute('type'), 'number', 'lens: a number property edits as a number');
+  await hours.fill('4.5');
+  await hours.press('Enter');
+  await page.waitForFunction(() => window.propertyWrites?.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.propertyWrites), [['jobs/fix-pump.md', { hours: 4.5 }]]);
+  await page.waitForFunction(() => document.querySelector('.slate-card[aria-label="Jobs lens"] tbody tr:first-child td:nth-child(3)')?.textContent === '4.5');
+  await lens.locator('tbody tr:first-child td:nth-child(2)').click();
+  assert.deepEqual(await lens.locator('select.slate-grid-cell-editor option').allTextContents(), ['—', 'open', 'closed'], 'lens: a choice edits as a list');
+  await lens.locator('select.slate-grid-cell-editor').selectOption('closed');
+  await page.waitForFunction(() => window.propertyWrites?.length === 2);
+  await lens.locator('tbody tr:nth-child(2) td:nth-child(4)').click();
+  await page.waitForFunction(() => window.propertyWrites?.length === 3);
+  assert.deepEqual(await page.evaluate(() => window.propertyWrites.slice(1)), [['jobs/fix-pump.md', { state: 'closed' }], ['jobs/paint.md', { urgent: true }]], 'lens: choice and tick saved');
+  await lens.locator('tbody tr:nth-child(3) td:nth-child(3)').click();
+  await lens.locator('.slate-grid-cell-editor').fill('2');
+  await lens.locator('.slate-grid-cell-editor').press('Escape');
+  assert.equal(await page.evaluate(() => window.propertyWrites.length), 3, 'lens: Escape saves nothing');
+  // (The lens above set fix-pump's hours to 4.5.)
+
   await page.locator('.slate-card[aria-label="My jobs"] .slate-card-sort', { hasText: 'hours' }).click();
-  assert.deepEqual(await page.locator('.slate-card[aria-label="My jobs"] tbody tr td:nth-child(2)').allTextContents(), ['1.5', '2', '3']);
+  assert.deepEqual(await page.locator('.slate-card[aria-label="My jobs"] tbody tr td:nth-child(2)').allTextContents(), ['1.5', '2', '4.5']);
   // A row's link asks the host to open the file.
   await page.locator('.slate-card[aria-label="My jobs"] .slate-card-link').first().click();
   assert.equal(await page.evaluate(() => window.opened), 'jobs/service-boiler.md');

@@ -10,6 +10,87 @@ import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { EXTRA_HIGHLIGHTS, INLINE_NODES, footnoteKey, parseEmbed, parseWikiTarget, scanFootnotes } from './markdown-extras.js';
+import { setProperties, typedValue } from './properties.js';
+
+/** Writes property changes into the document as the smallest edit (0.36.0), one undo step. */
+function applyProperties(view, set, remove = []) {
+  if (view.state.readOnly) return false;
+  const doc = view.state.doc.toString();
+  const next = setProperties(doc, set, remove);
+  if (next === doc) return false;
+  let from = 0;
+  while (from < doc.length && from < next.length && doc[from] === next[from]) from += 1;
+  let endA = doc.length;
+  let endB = next.length;
+  while (endA > from && endB > from && doc[endA - 1] === next[endB - 1]) { endA -= 1; endB -= 1; }
+  view.dispatch({ changes: { from, to: endA, insert: next.slice(from, endB) }, userEvent: 'input.properties' });
+  return true;
+}
+
+/** A property editor's value as written: see typedValue. */
+function controlValue(control) {
+  const type = control.dataset.type;
+  if (control.type === 'checkbox') return typedValue('tick', control.checked);
+  return typedValue(type === 'choice' ? 'text' : type, control.value);
+}
+
+/** The property panel's events (0.36.0): editors, remove, add, and "Edit as text". */
+function wireProperties(dom, view, reveal) {
+  if (view.state.readOnly) {
+    for (const c of dom.querySelectorAll('input, select, button.slate-property-remove, button.slate-property-add')) c.disabled = true;
+  }
+  dom.addEventListener('change', event => {
+    const control = event.target.closest('.slate-property-value');
+    if (!control || control.disabled) return;
+    applyProperties(view, { [control.dataset.property]: controlValue(control) });
+  });
+  dom.addEventListener('keydown', event => {
+    // Enter in a text editor saves it, as leaving it does.
+    const control = event.target.closest('input.slate-property-value');
+    if (control && event.key === 'Enter') {
+      event.preventDefault();
+      control.blur();
+    }
+  });
+  dom.addEventListener('click', event => {
+    const remove = event.target.closest('.slate-property-remove');
+    if (remove && !remove.disabled) {
+      applyProperties(view, {}, [remove.dataset.property]);
+      return;
+    }
+    if (event.target.closest('.slate-properties-text')) {
+      reveal(1);
+      return;
+    }
+    const add = event.target.closest('.slate-property-add');
+    if (!add || add.disabled) return;
+    const panel = dom.querySelector('.slate-properties');
+    let input = panel.querySelector('.slate-property-new');
+    if (!input) {
+      input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'slate-property-new';
+      input.placeholder = 'Property name';
+      input.setAttribute('aria-label', 'New property name');
+      if (panel.dataset.names) input.setAttribute('list', panel.dataset.names);
+      let finished = false;
+      const done = save => {
+        if (finished) return;
+        finished = true;
+        const name = input.value.trim();
+        input.remove();
+        if (save && name) applyProperties(view, { [name]: '' });
+      };
+      input.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); done(true); }
+        if (e.key === 'Escape') { e.preventDefault(); done(false); }
+      });
+      input.addEventListener('blur', () => done(true));
+      panel.querySelector('.slate-properties-list').append(input);
+    }
+    input.focus();
+  });
+}
 
 const setFocused = StateEffect.define();
 
@@ -253,10 +334,10 @@ class BlockWidget extends WidgetType {
         }
         return;
       }
-      // Clicking front matter's "Properties" line opens it to edit (0.28.0).
+      // Front matter (0.36.0): its property editors take the click; "Edit as text" (handled in
+      // wireProperties) shows the text.
       if (this.block.type === 'frontmatter' && !this.active) {
-        event.preventDefault();
-        reveal(1);
+        if (!event.target.closest('input, select, button, textarea')) event.preventDefault();
         return;
       }
       // A callout (0.33.0): its title row folds and unfolds a callout that folds; a click anywhere
@@ -300,6 +381,7 @@ class BlockWidget extends WidgetType {
       const lineNumber = Math.min(view.state.doc.lines, start.number + lineOffset);
       reveal(lineOffset, cellEnd(view.state.doc.line(lineNumber).text, cellIndex));
     });
+    if (this.block.type === 'frontmatter') wireProperties(dom, view, reveal);
     // The editor ignores events inside blocks, so links in them would otherwise load their
     // target (a new window) on a plain click. Here, as in the text, only Ctrl+click opens one.
     dom.addEventListener('click', event => {

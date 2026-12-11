@@ -56,6 +56,19 @@
       return { status: 'complete' };
     },
     open(path) { window.opened = path; },
+    async properties(source) {
+      window.propertySources = [...(window.propertySources || []), source];
+      return {
+        declared: [{ name: 'state', type: 'choice', options: ['open', 'closed'] }, { name: 'hours', type: 'number' }, { name: 'title', type: 'text', readOnly: true }],
+        used: [{ name: 'urgent', type: 'tick', count: 1 }, { name: 'type', type: 'text', count: 3 }],
+      };
+    },
+    async setProperties(file, set, remove) {
+      window.propertyWrites = [...(window.propertyWrites || []), [file, set]];
+      const job = jobs.find(j => j.file === file);
+      for (const [k, v] of Object.entries(set || {})) job.values[k] = String(v);
+      for (const k of remove || []) delete job.values[k];
+    },
   };
   window.editor = await window.SlateMarkdownEditor.mount(document.getElementById('host'), {
     persist: false, persistSettings: false, workspaceMode: 'preview', showReadyToast: false, cardHost: window.host,
