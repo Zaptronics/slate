@@ -32,7 +32,7 @@ const server = createServer(async (req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 
-const markdown = '# Pictures\n\n![own](/own.png)\n\nText ![tracker](https://tracker.example/pixel.png "Pixel") after.\n\n![friend](https://friend.example/a.png)\n';
+const markdown = '# Pictures\n\n![own](/own.png)\n\n![desktop](http://asset.localhost:1/x.png)\n\nText ![tracker](https://tracker.example/pixel.png "Pixel") after.\n\n![friend](https://friend.example/a.png)\n';
 
 const browser = await chromium.launch();
 try {
@@ -67,6 +67,7 @@ try {
     assert.equal(await page.locator(`${scope} img[src*="tracker.example"]`).count(), 0, `${mode}: outside picture drawn`);
     assert.deepEqual(outside.filter(url => url.includes('tracker.example')), [], `${mode}: outside picture fetched`);
     const show = page.locator(`${scope} .slate-outside-show`);
+    assert.equal(await page.locator(`${scope} img[src="http://asset.localhost:1/x.png"]`).count(), 1, `${mode}: this computer's file`);
     assert.equal(await show.count(), 1);
     assert.equal(await show.innerText(), 'Show picture from tracker.example');
     await show.click();

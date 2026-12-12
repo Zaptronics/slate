@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.37.1 - Outside pictures and videos wait for a click; KaTeX, Mermaid, DOMPurify updated (2026-12-12)
+
+Security sweep 2026-12-10 (thread "Sweep source and infrastructure for security issues"). On top of 0.37.0.
+
+- **Outside content loads only after a click** (security audit 2026-12-03 F-07, Dave chose 2026-12-12): a picture, video or video player from another website shows as "Show picture from <site>" / "Play video from <site>", and nothing is fetched from that site until it is clicked (in Preview, Edit and read-only views), so a document can't tell another site who read it and when. Pictures and videos on the page's own site load as before, and so do sites the host lists in the new mount option `trustedOrigins`. A clicked one stays shown for the session. The Markdown never changes.
+- **Dependencies**: KaTeX 0.19.1 (was 0.16.47; trust-bypass advisory), Mermaid 12.4.1 (was 12.1.0), DOMPurify 3.5.1 through `overrides` (was 3.4.17; SAFE_FOR_TEMPLATES bypass). `npm audit`: 0 vulnerabilities. Bundles rebuilt.
+- **CI**: GitHub actions pinned to commit SHAs.
+- `src/slate.js` (`outsideHost`, `outsideBlocked`, placeholders, `createVideoPlayer`), `slate.css`, `slate-editor.d.ts` (`trustedOrigins`). `APP_VERSION` 0.37.1.
+- Tests: new `outside-content-check.mjs`; `video-players-check.mjs` checks the click gate. Claude ran every check in `test/` (21); all passed. Files on this computer (`localhost`, `*.localhost`, such as Slate Viewer's `http://asset.localhost`) count as the page's own. See docs/release-0.37.1.md.
+
 ## 0.37.0 - Template field designer and lens fixes (2026-12-12)
 
 - **Template field designer** (Collumii Obsidian release G, from Dave's testing of F on 2026-12-12): in Edit, a note with a `properties:` block shows "Template fields" instead of the plain property panel: each declared field with its type menu, its choices (`a | b | c`) for a choice, a read-only tick, a preview of the control notes get (trying it saves nothing) and ×; **+ Field** adds one as text. Every change rewrites only the `properties:` block (other keys, `newName`, the body and line endings stay) and is one undo; refused while read only. A switch to choice starts with `first | second` to rename. New `setTemplateProperties`, `templateSpecLine`, `hasTemplateBlock` in `src/properties.js` (`SlateMarkdownEditor.properties.setTemplate` / `isTemplate`).
