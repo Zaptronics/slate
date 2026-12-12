@@ -16,7 +16,7 @@ Security sweep 2026-12-10 (thread "Sweep source and infrastructure for security 
 - **Use for a Folder…** on the designer when the host gives the new optional `cardHost.useTemplate()` (Slate Viewer lets the person pick the folder whose new notes start from this template).
 - **Lens fixes**: a cell edit shows its new value at once, so two quick ticks give true then false instead of two writes of the same value (Dave saw "changed on the server while you were editing"); a refused save puts the old value back. Typing in a grid's search box no longer loses focus when the grid redraws (the search row is kept, only the table and pager are replaced).
 - `src/slate.js`, `src/live-preview.js`, `src/properties.js`, `slate.css`, `slate-editor.d.ts` (`SlateCardHost.useTemplate`, `SlateProperties.setTemplate`/`isTemplate`), README. `APP_VERSION` 0.37.0.
-- Tests: `properties-check.mjs` (spec lines, template rewrites, quoted names), `front-matter-check.mjs` (the designer: type, choices, read-only, add, remove, previews save nothing, Use for a Folder), `cards-check.mjs` (search keeps focus while typing; two quick ticks while the first save is slow). Claude ran every check in `test/`; all passed. See docs/release-0.37.0.md.
+- Tests: `properties-check.mjs` (spec lines, template rewrites, quoted names), `front-matter-check.mjs` (the designer: type, choices, read-only, add, remove, previews save nothing, Use for a Folder), `cards-check.mjs` (search keeps focus while typing; two quick ticks while the first save is slow). Claude ran every check in `test/`; all passed. See docs/released/release-0.37.0.md.
 
 ## 0.36.0 - Typed properties and editable grids (2026-12-11)
 
@@ -24,7 +24,7 @@ Security sweep 2026-12-10 (thread "Sweep source and infrastructure for security 
 - **Declared types**: a template's `properties:` block (`name: type [a|b|c] [read-only]`); Metatrash answers the declared and used properties of a folder, which the host passes through the new optional `cardHost.properties(source)`.
 - **Editable grids**: `edit: yes` on a folder `show: grid` card edits cells in place through the new optional `cardHost.setProperties(file, set, remove)`; ticks flip at once, choices are a list, Escape cancels, errors show as a toast. `edit` with `sql:` is a card error; `parseCard(...).grid.edit` is new.
 - `src/slate.js`, `src/live-preview.js`, `src/cards.js`, `slate.css`, `slate-editor.d.ts` (`SlateCardHost.properties`/`setProperties`, `SlateProperty*` types, `SlateEditorFacade.properties`), README (**Properties and editable grids**). `APP_VERSION` 0.36.0.
-- `test/properties-check.mjs` (new, fixture `test/fixtures/properties.json` shared with Metatrash and Slate Viewer), `test/front-matter-check.mjs` (panel edits and remove, now in the release workflow) and `test/cards-check.mjs` (an editable lens). Claude ran every check in `test/`; all passed. See docs/release-0.36.0.md.
+- `test/properties-check.mjs` (new, fixture `test/fixtures/properties.json` shared with Metatrash and Slate Viewer), `test/front-matter-check.mjs` (panel edits and remove, now in the release workflow) and `test/cards-check.mjs` (an editable lens). Claude ran every check in `test/`; all passed. See docs/released/release-0.36.0.md.
 
 ## 0.35.0 - Keyboard: slash commands, folding, word count (2026-12-10)
 
