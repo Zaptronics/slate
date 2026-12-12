@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.38.0 - Headings and card buttons follow the page (2026-12-12)
+
+- **Following headings and buttons** (Collumii Obsidian release G, Dave 2026-12-12): when a table, card, diagram, callout or code block is taller than the view and scrolled past its top, its heading row (tables) and the buttons at its top right (✎, Copy, the diagram zoom tools, Show source) move down with the view and stay at the top of the block until the block has gone. Preview, Edit and read-only views. New `src/follow.js` (`installFollowing`, a capture scroll listener with one frame per scroll); `slate.css` gives a following heading row the panel background and a shadow.
+- `src/slate.js` (mount installs it), `slate.css`. `APP_VERSION` 0.38.0.
+- Tests: new `test/follow-check.mjs` (in the release workflow): a heading row reaches the view top and goes back in place above the table, never leaves its table; Copy follows a long code block; the heading row follows in Edit; a callout's ✎ follows. Claude ran every check in `test/` (21); all passed. See docs/release-0.38.0.md.
+
 ## 0.37.1 - Outside pictures and videos wait for a click; KaTeX, Mermaid, DOMPurify updated (2026-12-12)
 
 Security sweep 2026-12-10 (thread "Sweep source and infrastructure for security issues"). On top of 0.37.0.

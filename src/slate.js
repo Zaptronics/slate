@@ -3,6 +3,7 @@ import { createSourceEditor } from './source-editor.js';
 import { colourCodeBlocks, languageForFile } from './code-languages.js';
 import { markWordChanges, planChanges } from './changes.js';
 import { watchPlayer } from './video-bridge.js';
+import { installFollowing } from './follow.js';
 import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, gridPage, gridValues, parseCard, sortRows, sqlCardResult } from './cards.js';
 import { propertyRows, readProperties, setProperties, templateProperties, typedValue, inferPropertyType, PROPERTY_TYPES, hasTemplateBlock, setTemplateProperties } from './properties.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
@@ -20,7 +21,7 @@ import {
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.37.1';
+  const APP_VERSION = '0.38.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -296,6 +297,8 @@ import {
       .map(origin => { try { return new URL(String(origin)).origin; } catch { return ''; } })
       .filter(Boolean);
     installOutsideClicks(ownerDocument);
+    // Table headings and block buttons follow the view while their block scrolls past (0.38.0).
+    installFollowing(resolved);
     state.outlinePanel = options.outlinePanel !== false;
     state.diagramsUrl = typeof options.diagramsUrl === 'string' ? options.diagramsUrl : '';
     state.chartsUrl = typeof options.chartsUrl === 'string' ? options.chartsUrl : '';

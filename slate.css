@@ -1850,3 +1850,12 @@
   .slate-editor-host .slate-footnote-back{ display: none; }
   .slate-editor-host .slate-footnotes{ break-inside: avoid-page; }
 }
+
+/* Headings and buttons that follow the page (0.38.0, src/follow.js): a table's head row and the
+   buttons at a block's top right move down with the view while the block is partly scrolled past. */
+.slate-editor-host thead.is-following{ position: relative; z-index: 3; }
+.slate-editor-host thead.is-following th{ background: var(--panel); box-shadow: inset 0 -1px 0 var(--border-strong, var(--border)); }
+.slate-editor-host .slate-card thead.is-following th{ background: var(--panel); }
+.slate-editor-host .is-following.media-source-toggle,
+.slate-editor-host .is-following.slate-code-copy,
+.slate-editor-host .is-following.slate-diagram-tools{ z-index: 5; transition: none; }

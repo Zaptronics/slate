@@ -48,6 +48,8 @@ jobs:
         run: node test/properties-check.mjs
       - name: Verify the property panel in Edit
         run: node test/front-matter-check.mjs
+      - name: Verify headings and card buttons follow the page
+        run: node test/follow-check.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: slate-component

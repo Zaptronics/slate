@@ -634,6 +634,7 @@ This is intentional: host applications mount one component rather than recreatin
 - Host-controlled nonpersistent Markdown.
 - Light, dark and paper themes.
 - Printing from Preview (0.19.2–0.19.5): diagrams scaled to fit a page, each `##` section that won't fit starts on a new page, headings stay with what follows, table rows, code blocks and quotes aren't split, and link-only paragraphs and trailing blank lines are left out.
+- Long tables, cards, diagrams, callouts and code blocks keep their heading row and top-right buttons (✎, Copy, zoom) at the top of the view while they are scrolled past (0.38.0, `src/follow.js`).
 - Scoped CSS suitable for direct embedding in an existing page.
 
 ## Limitations
