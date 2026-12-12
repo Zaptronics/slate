@@ -45,6 +45,8 @@ export interface SlateMountOptions {
   showReadyToast?: boolean;
   attachmentHandler?: SlateAttachmentHandler | null;
   resolveUrl?: SlateUrlResolver | null;
+  /** Sites whose pictures and videos load straight away (the host's own). Any other site's wait for a click (0.37.1). */
+  trustedOrigins?: string[];
   /** false hides Slate's own outline panel so the host can draw one from getOutline(). */
   outlinePanel?: boolean;
   /** Full URL of mermaid/mermaid.js, loaded for ```mermaid diagrams. Default: next to slate.js. */

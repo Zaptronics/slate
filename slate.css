@@ -628,6 +628,11 @@
 .slate-editor-host .markdown-body th{ background: var(--panel-muted); }
 .slate-editor-host .markdown-body .attachment-link::before{ content: "📎 "; }
 .slate-editor-host .markdown-body .broken-attachment{ color: var(--danger); border: 1px dashed var(--danger); padding: 4px 7px; border-radius: 5px; }
+/* Outside pictures and videos wait for a click (0.37.1). */
+.slate-editor-host .slate-outside{ display: inline-block; max-width: 100%; }
+.slate-editor-host .slate-outside-show{ font: inherit; font-size: 0.9em; color: var(--text-muted); background: transparent; border: 1px dashed currentColor; border-radius: 6px; padding: 6px 10px; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+.slate-editor-host .slate-outside-show:hover, .slate-editor-host .slate-outside-show:focus-visible{ color: var(--accent-strong); }
+.slate-editor-host .live-video-frame .slate-outside{ display: flex; align-items: center; justify-content: center; min-height: 120px; }
 
 .slate-editor-host .toast-region{
   position: fixed;

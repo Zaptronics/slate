@@ -121,20 +121,21 @@ try {
   await context.route(/^https:\/\/(?!www\.youtube-nocookie\.com|player\.vimeo\.com)/, route => route.abort());
 
   const errors = [];
-  async function open(markdown, mode = 'preview') {
+  // The players' sites are trusted here; the click-to-load gate for outside videos is checked below.
+  async function open(markdown, mode = 'preview', trustedOrigins = ['https://www.youtube-nocookie.com', 'https://player.vimeo.com']) {
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => {
       if (message.type() === 'error' || /Content.Security.Policy/i.test(message.text())) errors.push(message.text());
     });
     await page.goto(`${base}/page.html`);
-    await page.evaluate(async ([markdown, mode]) => {
+    await page.evaluate(async ([markdown, mode, trustedOrigins]) => {
       window.editor = await window.SlateMarkdownEditor.mount(document.getElementById('host'), {
-        persist: false, persistSettings: false, workspaceMode: mode, showReadyToast: false, interactiveTasks: true,
+        persist: false, persistSettings: false, workspaceMode: mode, showReadyToast: false, interactiveTasks: true, trustedOrigins,
       });
       await window.editor.setMarkdown(markdown);
       await window.editor.setWorkspaceMode(mode);
-    }, [markdown, mode]);
+    }, [markdown, mode, trustedOrigins]);
     return page;
   }
   const playerFrame = async (page, prefix) => {
@@ -152,6 +153,17 @@ try {
   // A player that never answers is reported after 30 seconds; it runs while the rest is checked.
   const silent = await open(youtubeTask('silentVideo1'));
   const silentSince = Date.now();
+
+  // ---- Outside videos wait for a click (0.37.1): no frame until "Play video from ..." ----
+  const gated = await open(youtubeTask('gatedVideo1'), 'preview', []);
+  assert.equal(await gated.locator('#previewPane iframe').count(), 0);
+  assert.equal(gated.frames().filter(frame => frame.url().includes('gatedVideo1')).length, 0);
+  const play = gated.locator('#previewPane .slate-outside-show');
+  assert.equal(await play.innerText(), 'Play video from youtube-nocookie.com');
+  await play.click();
+  await gated.waitForSelector('#previewPane iframe[data-video-provider="youtube"]');
+  await playerFrame(gated, 'https://www.youtube-nocookie.com/embed/gatedVideo1');
+  await gated.close();
 
   // ---- YouTube in Preview: the privacy-enhanced player, followed by its messages ----
   const page = await open(youtubeTask());

@@ -204,6 +204,11 @@ import {
     codeLanguage: null,
     codeGeneration: 0,
     resolveUrl: null,
+    // Outside content (0.37.1, Dave 2026-12-12): pictures, videos and players from another site
+    // load only after a click. trustedOrigins (mount option) are the host's own sites; shownOutside
+    // holds what was clicked this session, so drawing again keeps it.
+    trustedOrigins: [],
+    shownOutside: new Set(),
     diagramsUrl: '',
     languagesUrl: '',
     // Obsidian Markdown (0.33.0): where maths/ is, and the host that finds ![[embedded]] files.
@@ -287,6 +292,10 @@ import {
     state.attachmentHandler = options.attachmentHandler ?? pendingAttachmentHandler;
     state.interactiveTasks = Boolean(options.interactiveTasks);
     state.resolveUrl = typeof options.resolveUrl === 'function' ? options.resolveUrl : null;
+    state.trustedOrigins = (Array.isArray(options.trustedOrigins) ? options.trustedOrigins : [])
+      .map(origin => { try { return new URL(String(origin)).origin; } catch { return ''; } })
+      .filter(Boolean);
+    installOutsideClicks(ownerDocument);
     state.outlinePanel = options.outlinePanel !== false;
     state.diagramsUrl = typeof options.diagramsUrl === 'string' ? options.diagramsUrl : '';
     state.chartsUrl = typeof options.chartsUrl === 'string' ? options.chartsUrl : '';
@@ -1527,6 +1536,39 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     return /^[A-Za-z0-9_-]{5,64}$/.test(candidate) ? candidate : '';
   }
 
+  /** The player for a video block: a <video>, a provider's frame, or a note that it can't play. */
+  function createVideoPlayer(info, videoData) {
+    if (info.provider === 'html5') {
+      const video = document.createElement('video');
+      video.className = 'embedded-video html5-video';
+      video.controls = true;
+      video.preload = 'metadata';
+      video.playsInline = true;
+      video.setAttribute('aria-label', videoData.label || 'Embedded video');
+      if (info.attachmentId) video.dataset.attachmentId = info.attachmentId;
+      else video.src = info.src;
+      video.dataset.videoProvider = 'html5';
+      return video;
+    } else if (['youtube', 'vimeo', 'generic'].includes(info.provider)) {
+      const iframe = document.createElement('iframe');
+      iframe.className = 'embedded-video video-iframe';
+      iframe.src = info.src;
+      iframe.title = videoData.title || videoData.label || 'Embedded video';
+      iframe.loading = 'lazy';
+      iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
+      iframe.allowFullscreen = true;
+      iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+      iframe.dataset.videoProvider = info.provider;
+      if (info.id) iframe.dataset.videoId = info.id;
+      return iframe;
+    } else {
+      const error = document.createElement('div');
+      error.className = 'broken-attachment video-error';
+      error.textContent = 'Blocked or invalid video target';
+      return error;
+    }
+  }
+
   function renderLiveVideoBlock(block, source, videoData) {
     block.classList.add('is-video-block');
     block.contentEditable = 'false';
@@ -1580,34 +1622,13 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       block.dataset.videoTask = 'true';
     }
 
-    if (info.provider === 'html5') {
-      const video = document.createElement('video');
-      video.className = 'embedded-video html5-video';
-      video.controls = true;
-      video.preload = 'metadata';
-      video.playsInline = true;
-      video.setAttribute('aria-label', videoData.label || 'Embedded video');
-      if (info.attachmentId) video.dataset.attachmentId = info.attachmentId;
-      else video.src = info.src;
-      video.dataset.videoProvider = 'html5';
-      frame.appendChild(video);
-    } else if (['youtube', 'vimeo', 'generic'].includes(info.provider)) {
-      const iframe = document.createElement('iframe');
-      iframe.className = 'embedded-video video-iframe';
-      iframe.src = info.src;
-      iframe.title = videoData.title || videoData.label || 'Embedded video';
-      iframe.loading = 'lazy';
-      iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
-      iframe.allowFullscreen = true;
-      iframe.referrerPolicy = 'strict-origin-when-cross-origin';
-      iframe.dataset.videoProvider = info.provider;
-      if (info.id) iframe.dataset.videoId = info.id;
-      frame.appendChild(iframe);
+    const remote = info.attachmentId ? '' : info.src;
+    if (remote && outsideBlocked(remote)) {
+      frame.appendChild(outsidePlaceholder('video', remote, outsideHost(remote), {
+        target: videoData.target, label: videoData.label || '', title: videoData.title || '',
+      }));
     } else {
-      const error = document.createElement('div');
-      error.className = 'broken-attachment video-error';
-      error.textContent = 'Blocked or invalid video target';
-      frame.appendChild(error);
+      frame.appendChild(createVideoPlayer(info, videoData));
     }
 
     frame.appendChild(toggle);
@@ -1776,7 +1797,11 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     } else {
       const safe = safeUrl(url, true);
       if (safe) {
-        image.src = displayUrl(safe, 'image');
+        const shown = displayUrl(safe, 'image');
+        if (outsideBlocked(shown)) {
+          return outsidePlaceholder('image', shown, outsideHost(shown), { 'md-url': safe, alt, title });
+        }
+        image.src = shown;
         image.dataset.mdUrl = safe;
       } else image.classList.add('blocked-image');
     }
@@ -4515,7 +4540,13 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       const safe = safeUrl(url, true);
       if (!safe) return tokenise(tokens, `<span class="broken-attachment">Blocked image</span>`);
       const titleAttr = title ? ` title="${escapeAttribute(decodeHtmlEntities(title))}"` : '';
-      return tokenise(tokens, `<img src="${escapeAttribute(displayUrl(safe, 'image'))}" data-md-url="${escapeAttribute(safe)}" alt="${escapeAttribute(decodeHtmlEntities(alt))}"${titleAttr}>`);
+      const shown = displayUrl(safe, 'image');
+      if (outsideBlocked(shown)) {
+        return tokenise(tokens, outsidePlaceholderHtml('image', shown, outsideHost(shown), {
+          'md-url': safe, alt: decodeHtmlEntities(alt), title: title ? decodeHtmlEntities(title) : '',
+        }));
+      }
+      return tokenise(tokens, `<img src="${escapeAttribute(shown)}" data-md-url="${escapeAttribute(safe)}" alt="${escapeAttribute(decodeHtmlEntities(alt))}"${titleAttr}>`);
     });
 
     value = value.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+[&quot;]*([^&]*?)[&quot;]*)?\)/g, (_, label, rawUrl, title) => {
@@ -4628,6 +4659,80 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     const textarea = document.createElement('textarea');
     textarea.innerHTML = value;
     return textarea.value;
+  }
+
+  // ---- Outside content (0.37.1) ---------------------------------------------------------------
+  // A picture, video or player from another website tells that site who is reading the document,
+  // when, and from where (security sweep 2026-12-10, audit F-07). It loads only after a click.
+
+  /** The other website's name when url (as the page would load it) is outside; '' when it is ours. */
+  function outsideHost(url) {
+    let parsed;
+    try {
+      parsed = new URL(String(url), location.href);
+    } catch {
+      return '';
+    }
+    if (!/^https?:$/i.test(parsed.protocol)) return '';
+    if (parsed.origin === location.origin || state.trustedOrigins.includes(parsed.origin)) return '';
+    return parsed.hostname.replace(/^www\./, '');
+  }
+
+  function outsideBlocked(url) {
+    return Boolean(outsideHost(url)) && !state.shownOutside.has(String(url));
+  }
+
+  /** The button that stands in for outside content until it is clicked. */
+  function outsidePlaceholderHtml(kind, url, host, data) {
+    const attributes = Object.entries(data)
+      .filter(([, value]) => value !== undefined && value !== '')
+      .map(([name, value]) => ` data-${name}="${escapeAttribute(value)}"`).join('');
+    const label = kind === 'video' ? `Play video from ${host}` : `Show picture from ${host}`;
+    return `<span class="slate-outside" data-outside-kind="${kind}" data-outside-src="${escapeAttribute(url)}"${attributes}>` +
+      `<button type="button" class="slate-outside-show" data-source-ignore="true" title="${escapeAttribute(url)}">${escapeHtml(label)}</button></span>`;
+  }
+
+  function outsidePlaceholder(kind, url, host, data) {
+    const holder = document.createElement('span');
+    holder.innerHTML = outsidePlaceholderHtml(kind, url, host, data);
+    return holder.firstElementChild;
+  }
+
+  /** One listener for every placeholder, in Preview, Edit and read-only views alike. */
+  let outsideClicksOn = null;
+  function installOutsideClicks(doc) {
+    if (!doc || outsideClicksOn === doc) return;
+    outsideClicksOn = doc;
+    doc.addEventListener('click', event => {
+      const button = event.target?.closest?.('.slate-outside-show');
+      if (!button) return;
+      event.preventDefault();
+      event.stopPropagation();
+      showOutside(button.closest('.slate-outside'));
+    }, true);
+  }
+
+  function showOutside(holder) {
+    if (!holder) return;
+    const url = holder.dataset.outsideSrc;
+    state.shownOutside.add(url);
+    if (holder.dataset.outsideKind === 'video') {
+      const block = holder.closest('.live-block');
+      const player = createVideoPlayer(videoTargetInfo(holder.dataset.target || url), {
+        label: holder.dataset.label || '', title: holder.dataset.title || '',
+      });
+      holder.replaceWith(player);
+      if (block) hydrateVideoPlayers(block);
+      return;
+    }
+    const image = document.createElement('img');
+    image.src = url;
+    if (holder.dataset.mdUrl) image.dataset.mdUrl = holder.dataset.mdUrl;
+    image.alt = holder.dataset.alt || '';
+    if (holder.dataset.title) image.title = holder.dataset.title;
+    image.contentEditable = 'false';
+    image.dataset.sourceIgnore = 'true';
+    holder.replaceWith(image);
   }
 
   function safeUrl(url, isImage) {
