@@ -275,10 +275,15 @@ editor.setCardHost({
   ...host,
   async properties(source) { /* { declared: [{ name, type, options?, readOnly? }], used: [{ name, type, count }] } for the folder */ },
   async setProperties(file, set, remove) { /* change the front matter of file (a space path, as the query answered it) */ },
+  useTemplate() { /* optional (0.37.0): the open note is a template; let the person pick a folder for it */ },
 });
 ```
 
-`setProperties` gets values already typed (numbers, `true`/`false`, arrays for lists). Slate Viewer reads the note, applies `SlateMarkdownEditor.properties.set(text, set, remove)` (the same minimal rewrite the panel uses) and writes it back only if the note hasn't changed meanwhile. `SlateMarkdownEditor.properties` also has `read`, `rows`, `templateProperties`, `typedValue`, `inferType` and `types`. `test/properties-check.mjs` runs the shared fixture `test/fixtures/properties.json` (Metatrash and Slate Viewer run the same file); `test/front-matter-check.mjs` and `test/cards-check.mjs` check the panel and the grid in a browser.
+**Designing a template's fields (0.37.0).** In a note with a `properties:` block (a template), the panel is a field designer instead: one row per declared field with its type, its choices (for a choice, `a | b | c`), a read-only tick and a preview of the control a note shows, which can be tried without saving anything; × removes a field and **+ Field** adds one (as text, to change). Each change rewrites the `properties:` block and keeps the template's other keys. With an optional `cardHost.useTemplate()`, the panel also shows **Use for a Folder…**; Slate Viewer asks which folder's new notes should start from this template.
+
+A cell edit shows its new value at once, so a second quick click starts from it; a refused save puts the old value back. The host should save one note's changes one after another (Slate Viewer queues them per note and re-reads once if the note changed meanwhile).
+
+`setProperties` gets values already typed (numbers, `true`/`false`, arrays for lists). Slate Viewer reads the note, applies `SlateMarkdownEditor.properties.set(text, set, remove)` (the same minimal rewrite the panel uses) and writes it back only if the note hasn't changed meanwhile. `SlateMarkdownEditor.properties` also has `read`, `rows`, `templateProperties`, `setTemplate(text, specs)` (0.37.0), `isTemplate(text)` (0.37.0), `typedValue`, `inferType` and `types`. `test/properties-check.mjs` runs the shared fixture `test/fixtures/properties.json` (Metatrash and Slate Viewer run the same file); `test/front-matter-check.mjs` and `test/cards-check.mjs` check the panel and the grid in a browser.
 
 ### `outlinePanel`
 

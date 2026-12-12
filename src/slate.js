@@ -4,7 +4,7 @@ import { colourCodeBlocks, languageForFile } from './code-languages.js';
 import { markWordChanges, planChanges } from './changes.js';
 import { watchPlayer } from './video-bridge.js';
 import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, gridPage, gridValues, parseCard, sortRows, sqlCardResult } from './cards.js';
-import { propertyRows, readProperties, setProperties, templateProperties, typedValue, inferPropertyType, PROPERTY_TYPES } from './properties.js';
+import { propertyRows, readProperties, setProperties, templateProperties, typedValue, inferPropertyType, PROPERTY_TYPES, hasTemplateBlock, setTemplateProperties } from './properties.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
 import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText, splitFrontMatter } from './forms.js';
 import {
@@ -20,7 +20,7 @@ import {
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.36.0';
+  const APP_VERSION = '0.37.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -236,7 +236,7 @@ import {
     get() { return mountedApi?.documentComplete || false; },
   });
   // Note properties (0.36.0) for hosts: read and change a note's front matter as Slate does.
-  facade.properties = Object.freeze({ read: readProperties, set: setProperties, rows: propertyRows, templateProperties, typedValue, inferType: inferPropertyType, types: PROPERTY_TYPES });
+  facade.properties = Object.freeze({ read: readProperties, set: setProperties, rows: propertyRows, templateProperties, setTemplate: setTemplateProperties, isTemplate: hasTemplateBlock, typedValue, inferType: inferPropertyType, types: PROPERTY_TYPES });
   window.SlateMarkdownEditor = facade;
 
   if (document.readyState === 'loading') {
@@ -2027,7 +2027,142 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     return control;
   }
 
+  // A template's fields (0.37.0): what its `properties:` block declares, each with its type, a
+  // choice's options and read-only to change, and a live preview of the control notes get. Trying
+  // a preview saves nothing. "Use for a Folder…" asks the host to make it a folder's template.
+  const TYPE_LABELS = { text: 'Text', number: 'Number', date: 'Date', time: 'Time', tick: 'Tick box', list: 'List', choice: 'Pick-list' };
+
+  function fillTemplatePanel(panel, source, info) {
+    const specs = templateProperties(source);
+    const head = document.createElement('div');
+    head.className = 'slate-properties-head';
+    const title = document.createElement('span');
+    title.className = 'slate-properties-title';
+    title.textContent = 'Template fields';
+    title.title = 'Notes that start from this template, or sit in a folder that uses it, get these fields.';
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'slate-template-add';
+    add.textContent = '+ Field';
+    add.title = 'Add a field to the template';
+    head.append(title, add);
+    if (typeof state.cardHost?.useTemplate === 'function') {
+      const use = document.createElement('button');
+      use.type = 'button';
+      use.className = 'slate-template-use';
+      use.textContent = 'Use for a Folder…';
+      use.title = 'Choose a folder whose new notes start from this template and show these fields';
+      use.addEventListener('click', () => {
+        Promise.resolve(state.cardHost?.useTemplate?.()).catch(error => showToast(error?.message || String(error), true));
+      });
+      head.append(use);
+    }
+    const asText = document.createElement('button');
+    asText.type = 'button';
+    asText.className = 'slate-properties-text front-matter-line';
+    asText.textContent = 'Edit as text';
+    asText.title = 'Show the front matter as text';
+    head.append(asText);
+    const about = document.createElement('div');
+    about.className = 'slate-template-about';
+    about.textContent = specs.length
+      ? 'Notes using this template get these fields. Try the previews on the right: nothing is saved.'
+      : 'No fields yet. Press + Field to add one.';
+    const list = document.createElement('div');
+    list.className = 'slate-properties-list slate-template-list';
+    for (const spec of specs) {
+      const item = document.createElement('div');
+      item.className = 'slate-property slate-template-field';
+      item.dataset.property = spec.name;
+      const name = document.createElement('span');
+      name.className = 'slate-property-name';
+      name.textContent = spec.name;
+      const settings = document.createElement('span');
+      settings.className = 'slate-template-settings';
+      const type = document.createElement('select');
+      type.className = 'slate-template-type';
+      type.dataset.property = spec.name;
+      type.setAttribute('aria-label', `Type of ${spec.name}`);
+      for (const t of PROPERTY_TYPES) {
+        const option = document.createElement('option');
+        option.value = t;
+        option.textContent = TYPE_LABELS[t] || t;
+        type.append(option);
+      }
+      type.value = spec.type;
+      settings.append(type);
+      if (spec.type === 'choice') {
+        const options = document.createElement('input');
+        options.type = 'text';
+        options.className = 'slate-template-options';
+        options.dataset.property = spec.name;
+        options.value = (spec.options || []).join(' | ');
+        options.placeholder = 'open | doing | done';
+        options.title = 'The choices, with | between them';
+        options.setAttribute('aria-label', `Choices for ${spec.name}`);
+        settings.append(options);
+      }
+      const lock = document.createElement('label');
+      lock.className = 'slate-template-readonly';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.dataset.property = spec.name;
+      box.checked = Boolean(spec.readOnly);
+      lock.append(box, document.createTextNode(' read-only'));
+      lock.title = 'Shown in notes but not changed there';
+      settings.append(lock);
+      const preview = propertyControl({ name: spec.name, type: spec.type, options: spec.options, value: spec.type === 'list' ? [] : '' });
+      preview.classList.remove('slate-property-value');
+      preview.classList.add('slate-template-preview');
+      preview.title = `How ${spec.name} looks in a note (trying it saves nothing)`;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'slate-template-remove';
+      remove.dataset.property = spec.name;
+      remove.textContent = '×';
+      remove.title = `Remove the field ${spec.name}`;
+      remove.setAttribute('aria-label', remove.title);
+      item.append(name, settings, preview, remove);
+      list.append(item);
+    }
+    const parts = [head, about, list];
+    // The template's own other keys (newName and the like are template-only, so not shown).
+    const own = propertyRows(source, null).filter(r => r.name !== 'newName');
+    if (own.length) {
+      const rest = document.createElement('div');
+      rest.className = 'slate-properties-list';
+      for (const row of own) {
+        const item = document.createElement('div');
+        item.className = 'slate-property';
+        item.dataset.property = row.name;
+        const name = document.createElement('span');
+        name.className = 'slate-property-name';
+        name.textContent = row.name;
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'slate-property-remove';
+        remove.dataset.property = row.name;
+        remove.textContent = '×';
+        remove.title = `Remove ${row.name}`;
+        remove.setAttribute('aria-label', remove.title);
+        item.append(name, propertyControl(row), remove);
+        rest.append(item);
+      }
+      const label = document.createElement('div');
+      label.className = 'slate-template-about';
+      label.textContent = 'New notes start with these values:';
+      parts.push(label, rest);
+    }
+    panel.classList.add('is-template');
+    panel.replaceChildren(...parts);
+  }
+
   function fillPropertyPanel(panel, source, info) {
+    if (hasTemplateBlock(source)) {
+      fillTemplatePanel(panel, source, info);
+      return;
+    }
+    panel.classList.remove('is-template');
     const rows = propertyRows(source, info);
     const head = document.createElement('div');
     head.className = 'slate-properties-head';
@@ -2746,8 +2881,14 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       parts.push(pager);
     }
     if (data.more) parts.push(cardNote(data.more));
-    // The search box stays the same element, so typing in it keeps its focus.
-    body.replaceChildren(...parts);
+    // The search box stays where it is (0.37.0): taking it out and putting it back, as
+    // replaceChildren did, lost its focus after the first pause in typing.
+    if (tools && tools.parentNode === body) {
+      for (const node of [...body.childNodes]) if (node !== tools) node.remove();
+      body.append(...parts.filter(p => p !== tools));
+    } else {
+      body.replaceChildren(...parts);
+    }
   }
 
   // Columns a grid never edits: what Metatrash adds to each row, not the note's front matter.
@@ -2771,12 +2912,16 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       const written = typedValue(editing.type === 'choice' ? 'text' : editing.type, value);
       const shown = Array.isArray(written) ? written.join(', ') : String(written);
       if (shown === before) { redraw(); return; }
+      // Shown at once (0.37.0), so a quick second click starts from the new value; the host
+      // saves one change to a note after another. A refusal puts the old value back.
+      row.values[column] = shown;
+      cell.textContent = shown;
       cell.classList.add('is-saving');
       try {
         await host.setProperties(row.file, { [column]: written });
-        row.values[column] = shown;
         view.stale = true;
       } catch (error) {
+        if (row.values[column] === shown) row.values[column] = before;
         showToast(error?.message || String(error), true);
       }
       redraw();

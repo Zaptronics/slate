@@ -295,3 +295,37 @@ export function typedValue(type, raw) {
   }
   return String(raw ?? '');
 }
+
+// ---- Templates (0.37.0) -----------------------------------------------------------------------
+// In a template, the panel shows the fields its `properties:` block declares and lets you design
+// them: name, type, a choice's options, read-only. These write the block back.
+
+/** Whether text's front matter has a `properties:` block, that is, it is a template that types its notes. */
+export function hasTemplateBlock(text) {
+  return readProperties(text).some(p => p.name === 'properties');
+}
+
+/** One field's line in a `properties:` block, without its indent: "status: choice open | doing | done read-only". */
+export function templateSpecLine(spec) {
+  let line = spec.type;
+  if (spec.type === 'choice') line += ` ${(spec.options || []).join(' | ')}`;
+  if (spec.readOnly) line += ' read-only';
+  const name = /^[A-Za-z0-9_][A-Za-z0-9_ .-]*$/.test(spec.name) && !/\s$/.test(spec.name) ? spec.name : JSON.stringify(spec.name);
+  return `${name}: ${line}`;
+}
+
+/**
+ * text with its `properties:` block written from `specs` ([{ name, type, options?, readOnly? }]),
+ * where the block was (or at the end of the front matter); none left takes the block out. Other
+ * keys, comments and the body stay as they are.
+ */
+export function setTemplateProperties(text, specs) {
+  text = String(text);
+  const kept = specs.filter(s => s && s.name && PROPERTY_TYPES.includes(s.type) && (s.type !== 'choice' || (s.options || []).length));
+  if (!kept.length) return setProperties(text, {}, ['properties']);
+  const marker = '\u0000slate-properties\u0000';
+  const withMarker = setProperties(text, { properties: marker });
+  const { nl } = frontMatterLines(withMarker);
+  const block = ['properties:', ...kept.map(s => `  ${templateSpecLine(s)}`)].join(nl);
+  return withMarker.replace(`properties: ${JSON.stringify(marker)}`, block).replace(`properties: ${marker}`, block);
+}

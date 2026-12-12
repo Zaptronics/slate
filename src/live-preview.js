@@ -10,7 +10,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { EXTRA_HIGHLIGHTS, INLINE_NODES, footnoteKey, parseEmbed, parseWikiTarget, scanFootnotes } from './markdown-extras.js';
-import { setProperties, typedValue } from './properties.js';
+import { setProperties, setTemplateProperties, templateProperties, typedValue } from './properties.js';
 
 /** Writes property changes into the document as the smallest edit (0.36.0), one undo step. */
 function applyProperties(view, set, remove = []) {
@@ -27,6 +27,29 @@ function applyProperties(view, set, remove = []) {
   return true;
 }
 
+/** Writes a template's fields (0.37.0) after `change` edits the list read from the document. */
+function applyTemplate(view, change) {
+  if (view.state.readOnly) return false;
+  const doc = view.state.doc.toString();
+  const specs = templateProperties(doc);
+  if (change(specs) === false) return false;
+  const next = setTemplateProperties(doc, specs);
+  if (next === doc) return false;
+  let from = 0;
+  while (from < doc.length && from < next.length && doc[from] === next[from]) from += 1;
+  let endA = doc.length;
+  let endB = next.length;
+  while (endA > from && endB > from && doc[endA - 1] === next[endB - 1]) { endA -= 1; endB -= 1; }
+  view.dispatch({ changes: { from, to: endA, insert: next.slice(from, endB) }, userEvent: 'input.properties' });
+  return true;
+}
+
+/** A pick-list's options as typed: split on | (or commas when there is no |), no blanks or repeats. */
+function typedOptions(text) {
+  const raw = String(text).includes('|') ? String(text).split('|') : String(text).split(',');
+  return [...new Set(raw.map(o => o.trim()).filter(Boolean))];
+}
+
 /** A property editor's value as written: see typedValue. */
 function controlValue(control) {
   const type = control.dataset.type;
@@ -37,22 +60,92 @@ function controlValue(control) {
 /** The property panel's events (0.36.0): editors, remove, add, and "Edit as text". */
 function wireProperties(dom, view, reveal) {
   if (view.state.readOnly) {
-    for (const c of dom.querySelectorAll('input, select, button.slate-property-remove, button.slate-property-add')) c.disabled = true;
+    for (const c of dom.querySelectorAll('input, select, button.slate-property-remove, button.slate-property-add, button.slate-template-add, button.slate-template-remove')) {
+      if (!c.classList.contains('slate-template-preview')) c.disabled = true;
+    }
   }
   dom.addEventListener('change', event => {
+    // A template's field settings (0.37.0).
+    const field = event.target.closest('.slate-template-type, .slate-template-options, .slate-template-readonly input');
+    if (field && !field.disabled) {
+      const name = field.dataset.property;
+      applyTemplate(view, specs => {
+        const spec = specs.find(s => s.name === name);
+        if (!spec) return false;
+        if (field.classList.contains('slate-template-type')) {
+          spec.type = field.value;
+          // A pick-list needs choices: start it with two to rename.
+          if (spec.type === 'choice' && !(spec.options || []).length) spec.options = ['first', 'second'];
+          if (spec.type !== 'choice') delete spec.options;
+        } else if (field.classList.contains('slate-template-options')) {
+          const options = typedOptions(field.value);
+          if (!options.length) return false;
+          spec.options = options;
+        } else {
+          spec.readOnly = field.checked;
+        }
+        return true;
+      });
+      return;
+    }
     const control = event.target.closest('.slate-property-value');
     if (!control || control.disabled) return;
     applyProperties(view, { [control.dataset.property]: controlValue(control) });
   });
   dom.addEventListener('keydown', event => {
     // Enter in a text editor saves it, as leaving it does.
-    const control = event.target.closest('input.slate-property-value');
+    const control = event.target.closest('input.slate-property-value, input.slate-template-options');
     if (control && event.key === 'Enter') {
       event.preventDefault();
       control.blur();
     }
   });
   dom.addEventListener('click', event => {
+    const removeField = event.target.closest('.slate-template-remove');
+    if (removeField && !removeField.disabled) {
+      const name = removeField.dataset.property;
+      applyTemplate(view, specs => {
+        const at = specs.findIndex(s => s.name === name);
+        if (at < 0) return false;
+        specs.splice(at, 1);
+        return true;
+      });
+      return;
+    }
+    const addField = event.target.closest('.slate-template-add');
+    if (addField && !addField.disabled) {
+      const panel = dom.querySelector('.slate-properties');
+      let input = panel.querySelector('.slate-property-new');
+      if (!input) {
+        input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'slate-property-new';
+        input.placeholder = 'Field name';
+        input.setAttribute('aria-label', 'New field name');
+        let finished = false;
+        const done = save => {
+          if (finished) return;
+          finished = true;
+          const name = input.value.trim().replace(/:$/, '').trim();
+          input.remove();
+          if (save && name) {
+            applyTemplate(view, specs => {
+              if (specs.some(s => s.name === name)) return false;
+              specs.push({ name, type: 'text' });
+              return true;
+            });
+          }
+        };
+        input.addEventListener('keydown', e => {
+          if (e.key === 'Enter') { e.preventDefault(); done(true); }
+          if (e.key === 'Escape') { e.preventDefault(); done(false); }
+        });
+        input.addEventListener('blur', () => done(true));
+        panel.querySelector('.slate-template-list').append(input);
+      }
+      input.focus();
+      return;
+    }
     const remove = event.target.closest('.slate-property-remove');
     if (remove && !remove.disabled) {
       applyProperties(view, {}, [remove.dataset.property]);

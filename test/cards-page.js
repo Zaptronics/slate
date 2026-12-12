@@ -65,6 +65,7 @@
     },
     async setProperties(file, set, remove) {
       window.propertyWrites = [...(window.propertyWrites || []), [file, set]];
+      if (window.writeDelay) await new Promise(resolve => setTimeout(resolve, window.writeDelay));
       const job = jobs.find(j => j.file === file);
       for (const [k, v] of Object.entries(set || {})) job.values[k] = String(v);
       for (const k of remove || []) delete job.values[k];

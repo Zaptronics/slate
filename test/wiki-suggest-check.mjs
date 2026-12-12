@@ -85,7 +85,7 @@ try {
       persist: false, persistSettings: false, workspaceMode: 'edit', showReadyToast: false, wikiHost: window.host,
     });
   });
-  assert.equal(await page.evaluate(() => window.editor.version), '0.36.0');
+  assert.equal(await page.evaluate(() => window.editor.version), '0.37.0');
 
   const options = () => page.locator('.cm-tooltip-autocomplete li');
   const labels = () => options().evaluateAll(items => items.map(li => [li.querySelector('.cm-completionLabel')?.textContent, li.querySelector('.cm-completionDetail')?.textContent].filter(Boolean).join(' ')));

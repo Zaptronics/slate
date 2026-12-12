@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.37.0 - Template field designer and lens fixes (2026-12-12)
+
+- **Template field designer** (Collumii Obsidian release G, from Dave's testing of F on 2026-12-12): in Edit, a note with a `properties:` block shows "Template fields" instead of the plain property panel: each declared field with its type menu, its choices (`a | b | c`) for a choice, a read-only tick, a preview of the control notes get (trying it saves nothing) and ×; **+ Field** adds one as text. Every change rewrites only the `properties:` block (other keys, `newName`, the body and line endings stay) and is one undo; refused while read only. A switch to choice starts with `first | second` to rename. New `setTemplateProperties`, `templateSpecLine`, `hasTemplateBlock` in `src/properties.js` (`SlateMarkdownEditor.properties.setTemplate` / `isTemplate`).
+- **Use for a Folder…** on the designer when the host gives the new optional `cardHost.useTemplate()` (Slate Viewer lets the person pick the folder whose new notes start from this template).
+- **Lens fixes**: a cell edit shows its new value at once, so two quick ticks give true then false instead of two writes of the same value (Dave saw "changed on the server while you were editing"); a refused save puts the old value back. Typing in a grid's search box no longer loses focus when the grid redraws (the search row is kept, only the table and pager are replaced).
+- `src/slate.js`, `src/live-preview.js`, `src/properties.js`, `slate.css`, `slate-editor.d.ts` (`SlateCardHost.useTemplate`, `SlateProperties.setTemplate`/`isTemplate`), README. `APP_VERSION` 0.37.0.
+- Tests: `properties-check.mjs` (spec lines, template rewrites, quoted names), `front-matter-check.mjs` (the designer: type, choices, read-only, add, remove, previews save nothing, Use for a Folder), `cards-check.mjs` (search keeps focus while typing; two quick ticks while the first save is slow). Claude ran every check in `test/`; all passed. See docs/release-0.37.0.md.
+
 ## 0.36.0 - Typed properties and editable grids (2026-12-11)
 
 - **Property panel** (release F of Collumii's Obsidian parity plan): Edit shows a note's front matter as a panel of typed rows (tick, date, number, choice, list, text) with remove, **+ Add** (names other notes use offered) and **Edit as text** (the YAML, as clicking the old "Properties ▸ N settings" line did). A change rewrites only its line, keeps the rest and the line endings, is one undo, and is refused while read only. New `src/properties.js` (spec parsing, minimal front matter rewrite, type guessing), shared with Slate Viewer through `SlateMarkdownEditor.properties`.

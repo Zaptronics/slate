@@ -76,7 +76,7 @@ try {
     window.editor.host.addEventListener('slate:change', () => { window.changes += 1; });
     window.editor.host.addEventListener('slate:stats', event => window.stats.push(event.detail));
   });
-  assert.equal(await page.evaluate(() => window.editor.version), '0.36.0');
+  assert.equal(await page.evaluate(() => window.editor.version), '0.37.0');
 
   const options = () => page.locator('.cm-tooltip-autocomplete li');
   const labels = () => options().evaluateAll(items => items.map(li => li.querySelector('.cm-completionLabel')?.textContent));

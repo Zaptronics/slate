@@ -3,7 +3,7 @@
 // src/properties.js. Run: node test/properties-check.mjs
 import { readFileSync } from 'node:fs';
 import { deepStrictEqual } from 'node:assert';
-import { parsePropertySpec, templateProperties, inferPropertyType, setProperties, readProperties, propertyRows } from '../src/properties.js';
+import { parsePropertySpec, templateProperties, inferPropertyType, setProperties, readProperties, propertyRows, hasTemplateBlock, templateSpecLine, setTemplateProperties } from '../src/properties.js';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/properties.json', import.meta.url), 'utf8'));
 let failed = 0, passed = 0;
@@ -32,6 +32,43 @@ check('a new file from a template leaves no properties block behind', () => {
     const keys = readProperties(c.in).map(p => p.name);
     if (!keys.includes('properties')) throw new Error('strip case has no properties block');
   }
+});
+
+// Template fields (0.37.0): what the designer writes reads back the same, in Slate and so in
+// Metatrash and the desktop app, which read the same fixture's spec lines.
+for (const c of fixture.specs) {
+  if (!c.want) continue;
+  check(`spec line round trip ${c.name}: ${c.spec}`, () => {
+    const line = templateSpecLine(c.want);
+    const colon = line.lastIndexOf(': ', line.indexOf(' ' + c.want.type) + 1);
+    deepStrictEqual(parsePropertySpec(line.slice(0, colon), line.slice(colon + 2)), c.want);
+  });
+}
+for (const c of fixture.templates) {
+  check(`template rewrite keeps its fields ${JSON.stringify(c.text).slice(0, 40)}`, () => {
+    if (!c.want.length) return;
+    deepStrictEqual(templateProperties(setTemplateProperties(c.text, templateProperties(c.text))), c.want);
+  });
+}
+check('designer: add, change, remove fields; other keys and the body stay', () => {
+  const t = '---\nnewName: "{{@today}} Job"\nproperties:\n  status: choice open | done\n---\n# Job\n';
+  deepStrictEqual(hasTemplateBlock(t), true);
+  deepStrictEqual(hasTemplateBlock('---\nstatus: open\n---\n'), false);
+  const specs = templateProperties(t);
+  specs.push({ name: 'due', type: 'date' }, { name: 'owner', type: 'text', readOnly: true });
+  specs[0].options = ['open', 'doing', 'done'];
+  const written = setTemplateProperties(t, specs);
+  deepStrictEqual(written, '---\nnewName: "{{@today}} Job"\nproperties:\n  status: choice open | doing | done\n  due: date\n  owner: text read-only\n---\n# Job\n');
+  deepStrictEqual(templateProperties(written), specs);
+  deepStrictEqual(setTemplateProperties(written, []), '---\nnewName: "{{@today}} Job"\n---\n# Job\n');
+  deepStrictEqual(setTemplateProperties('# Job\n', [{ name: 'due', type: 'date' }]), '---\nproperties:\n  due: date\n---\n# Job\n');
+  deepStrictEqual(setTemplateProperties('---\r\nproperties:\r\n  a: text\r\n---\r\nx', [{ name: 'a', type: 'tick' }]), '---\r\nproperties:\r\n  a: tick\r\n---\r\nx');
+  // A pick-list with no choices is left out rather than written unreadable.
+  deepStrictEqual(templateProperties(setTemplateProperties(t, [{ name: 'x', type: 'choice', options: [] }, { name: 'y', type: 'number' }])), [{ name: 'y', type: 'number' }]);
+});
+check('a name that needs quotes is quoted', () => {
+  deepStrictEqual(templateSpecLine({ name: 'due: when', type: 'date' }), '"due: when": date');
+  deepStrictEqual(templateProperties(setTemplateProperties('# x\n', [{ name: 'due: when', type: 'date' }])), [{ name: 'due: when', type: 'date' }]);
 });
 
 console.log(`${passed} passed, ${failed} failed`);

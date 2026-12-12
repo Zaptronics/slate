@@ -168,6 +168,16 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.slate-card[aria-label="Visits grid"] tbody tr').length === 2);
   const lastPage = await page.evaluate(() => window.queries.filter(q => q.page && !q.page.values).at(-1).page);
   assert.deepEqual(lastPage, { size: 25, offset: 0, sort: 'people', desc: true, search: '2026-10-01', columns: ['day'], filters: { place: 'South' } });
+  // Typing in the search box keeps it focused while the grid redraws (0.37.0).
+  await vg.locator('.slate-grid-search').fill('');
+  await page.waitForFunction(() => document.querySelectorAll('.slate-card[aria-label="Visits grid"] tbody tr').length === 20);
+  await vg.locator('.slate-grid-search').focus();
+  for (const key of '2026-10-0') { await page.keyboard.type(key); await page.waitForTimeout(80); }
+  await page.waitForTimeout(500);
+  await page.keyboard.type('1');
+  await page.waitForFunction(() => document.querySelectorAll('.slate-card[aria-label="Visits grid"] tbody tr').length === 2);
+  assert.equal(await vg.locator('.slate-grid-search').inputValue(), '2026-10-01', 'search: every key landed');
+  assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('slate-grid-search')), 'search: the box keeps focus');
   await vg.locator('.slate-grid-search').fill('nobody');
   await page.waitForFunction(() => document.querySelector('.slate-card[aria-label="Visits grid"] .slate-card-message')?.textContent === 'Nothing matches.');
 
@@ -203,6 +213,17 @@ try {
   await lens.locator('.slate-grid-cell-editor').fill('2');
   await lens.locator('.slate-grid-cell-editor').press('Escape');
   assert.equal(await page.evaluate(() => window.propertyWrites.length), 3, 'lens: Escape saves nothing');
+  // Two quick ticks while the first save is still on its way (0.37.0): the second starts from
+  // the new value, so the note ends as it was instead of both writes saying the same thing.
+  await page.evaluate(() => { window.writeDelay = 400; });
+  const tick = lens.locator('tbody tr:nth-child(2) td:nth-child(4)');
+  await tick.click();
+  assert.equal(await tick.textContent(), 'false', 'lens: a tick shows its new value at once');
+  await tick.click();
+  await page.waitForFunction(() => window.propertyWrites?.length === 5);
+  assert.deepEqual(await page.evaluate(() => window.propertyWrites.slice(3)), [['jobs/paint.md', { urgent: false }], ['jobs/paint.md', { urgent: true }]], 'lens: quick ticks flip back and forth');
+  await page.evaluate(() => { window.writeDelay = 0; });
+  await page.waitForFunction(() => document.querySelector('.slate-card[aria-label="Jobs lens"] tbody tr:nth-child(2) td:nth-child(4)')?.textContent === 'true');
   // (The lens above set fix-pump's hours to 4.5.)
 
   await page.locator('.slate-card[aria-label="My jobs"] .slate-card-sort', { hasText: 'hours' }).click();

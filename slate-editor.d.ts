@@ -214,6 +214,12 @@ export interface SlateCardHost {
    * them out. SlateMarkdownEditor.properties.set does the text change.
    */
   setProperties?(file: string, set: Record<string, SlatePropertyValue>, remove?: string[]): Promise<unknown>;
+  /**
+   * The open note is a template (its front matter has a properties: block): "Use for a Folder…"
+   * in its Template fields panel (0.37.0) asks the host to make it a folder's template, usually by
+   * asking which folder. Without it the button isn't shown.
+   */
+  useTemplate?(): Promise<unknown> | void;
 }
 
 /** A property's value as written: text, a number, a tick, a list, or '' / null for none. */
@@ -251,6 +257,10 @@ export interface SlateProperties {
   set(text: string, set?: Record<string, SlatePropertyValue>, remove?: string[]): string;
   rows(text: string, info: SlatePropertyInfo | null): (SlateProperty & { type: SlatePropertyType; options?: string[]; readOnly: boolean; declared: boolean; missing?: boolean })[];
   templateProperties(text: string): SlatePropertySpec[];
+  /** text with its properties: block written from `specs` (0.37.0); none takes the block out. */
+  setTemplate(text: string, specs: SlatePropertySpec[]): string;
+  /** Whether text's front matter has a properties: block (0.37.0). */
+  isTemplate(text: string): boolean;
   typedValue(type: SlatePropertyType, raw: unknown): SlatePropertyValue;
   inferType(values: (string | string[])[]): SlatePropertyType;
   types: readonly SlatePropertyType[];

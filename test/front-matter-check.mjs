@@ -95,6 +95,48 @@ try {
   await page.locator('.cm-content .slate-properties-text').click();
   await page.waitForTimeout(300);
   assert.ok((await page.locator('.cm-content').textContent()).includes('owner: erin'), 'edit: Edit as text shows the source');
+  // A template (0.37.0): the panel designs its fields; previews save nothing; "Use for a Folder…"
+  // asks the host.
+  const template = ['---', 'newName: Job', 'properties:', '  status: choice open|doing|done', '  due: date', '---', '', '# Job', ''].join('\n');
+  await page.evaluate(async markdown => {
+    window.used = 0;
+    window.editor.setCardHost({ async query() { return { rows: [] }; }, async properties() { return { declared: [], used: [] }; }, useTemplate() { window.used++; } });
+    await window.editor.setWorkspaceMode('preview');
+    await window.editor.setMarkdown(markdown);
+    await window.editor.setWorkspaceMode('edit');
+  }, template);
+  await page.waitForTimeout(300);
+  await page.locator('.cm-content').focus();
+  await page.keyboard.press('Control+End');
+  await page.waitForTimeout(300);
+  const md = () => page.evaluate(() => window.editor.getMarkdown());
+  assert.equal(await page.locator('.cm-content .slate-properties-title').textContent(), 'Template fields', 'template: designer panel');
+  assert.deepEqual(await page.locator('.cm-content .slate-template-field .slate-property-name').allTextContents(), ['status', 'due']);
+  assert.equal(await page.locator('.cm-content .slate-template-options').inputValue(), 'open | doing | done');
+  assert.deepEqual(await page.locator('.cm-content .slate-template-field[data-property="status"] select.slate-template-preview option').allTextContents().then(o => o.filter(Boolean).slice(-3)), ['open', 'doing', 'done'], 'template: a choice previews as a list');
+  await page.locator('.cm-content input.slate-template-preview[type="date"]').fill('2026-12-25');
+  await page.waitForTimeout(300);
+  assert.equal(await md(), template, 'template: trying a preview saves nothing');
+  await page.locator('.cm-content .slate-template-type[data-property="due"]').selectOption('tick');
+  await page.waitForTimeout(300);
+  assert.match(await md(), /\n  due: tick\n/, 'template: type changed');
+  await page.locator('.cm-content .slate-template-options').fill('new | old');
+  await page.locator('.cm-content .slate-template-options').press('Enter');
+  await page.waitForTimeout(300);
+  assert.match(await md(), /\n  status: choice new \| old\n/, 'template: choices changed');
+  await page.locator('.cm-content .slate-template-field[data-property="status"] .slate-template-readonly input').check();
+  await page.waitForTimeout(300);
+  assert.match(await md(), /\n  status: choice new \| old read-only\n/, 'template: read-only');
+  await page.locator('.cm-content .slate-template-add').click();
+  await page.locator('.cm-content .slate-property-new').fill('hours');
+  await page.locator('.cm-content .slate-property-new').press('Enter');
+  await page.waitForTimeout(300);
+  assert.match(await md(), /\n  hours: text\n---/, 'template: field added');
+  await page.locator('.cm-content .slate-template-remove[data-property="due"]').click();
+  await page.waitForTimeout(300);
+  assert.equal(await md(), ['---', 'newName: Job', 'properties:', '  status: choice new | old read-only', '  hours: text', '---', '', '# Job', ''].join('\n'), 'template: field removed, newName kept');
+  await page.locator('.cm-content .slate-template-use').click();
+  assert.equal(await page.evaluate(() => window.used), 1, 'template: Use for a Folder asks the host');
   assert.deepEqual(errors, [], 'no page errors');
   console.log('Front matter check passed: title or subject as the heading in Preview and Nav, property panel in Edit.');
 } finally {
