@@ -60,6 +60,25 @@ try {
   got = await preview(ownHeading);
   assert.deepEqual(got.h1, ['Real heading'], 'preview: a document with its own heading keeps it');
 
+  // Preview's read-only properties (0.39.0): open by default, `show-properties: collapsed` closes
+  // them, `hidden` leaves them out; a title shown as the heading isn't repeated as a row.
+  const reading = () => page.evaluate(() => {
+    const panel = document.querySelector('#previewPane .slate-properties.is-reading');
+    return panel && { open: panel.open, rows: [...panel.querySelectorAll('.slate-property')].map(r => [r.querySelector('dt').textContent, r.querySelector('dd').textContent]), visible: panel.getBoundingClientRect().height > 0 };
+  });
+  await preview(titled);
+  assert.deepEqual(await reading(), { open: true, rows: [['owner', 'dave']], visible: true }, 'preview: properties shown, title and subject not repeated');
+  const form = ['---', 'Name: Ann <b>Smith</b>', 'Phone: ""', 'Tags: [a, b]', '---', ''].join('\n');
+  await preview(form);
+  assert.deepEqual(await reading(), { open: true, rows: [['Name', 'Ann <b>Smith</b>'], ['Phone', '—'], ['Tags', 'a, b']], visible: true }, 'preview: a properties-only note is not blank; values escaped');
+  await preview(form.replace('---\n', '---\nshow-properties: collapsed\n'));
+  assert.equal((await reading()).open, false, 'preview: show-properties collapsed starts closed');
+  assert.deepEqual((await reading()).rows.map(r => r[0]), ['Name', 'Phone', 'Tags'], 'preview: the key itself is not a row');
+  await preview(form.replace('---\n', '---\nshow-properties: hidden\n'));
+  assert.equal(await reading(), null, 'preview: show-properties hidden leaves them out');
+  got = await preview(ownHeading);
+  assert.deepEqual((await reading()).rows, [['title', 'Hidden']], 'preview: a title not used as the heading is a row');
+
   // Edit (0.36.0): a typed property panel; "Edit as text" opens the source; edits change only their line.
   await page.evaluate(async markdown => {
     await window.editor.setMarkdown(markdown);

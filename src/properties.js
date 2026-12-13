@@ -329,3 +329,26 @@ export function setTemplateProperties(text, specs) {
   const block = ['properties:', ...kept.map(s => `  ${templateSpecLine(s)}`)].join(nl);
   return withMarker.replace(`properties: ${JSON.stringify(marker)}`, block).replace(`properties: ${marker}`, block);
 }
+
+/** The front-matter key that says how Preview shows a note's properties (0.39.0, Dave 2026-12-13). */
+export const READING_KEY = 'show-properties';
+
+/**
+ * Preview's read-only properties (0.39.0): how to show them and which rows. `show-properties:`
+ * open (the default), collapsed (a closed "Properties" line to open) or hidden. The key itself,
+ * a template's `properties:` block and newName are never rows; a title shown as the page's
+ * heading isn't either (pass it as skip).
+ */
+export function readingProperties(text, skip = []) {
+  const all = readProperties(text);
+  const asked = all.find(p => p.name === READING_KEY);
+  const word = String(asked && !asked.list ? asked.value : '').trim().toLowerCase();
+  const mode = ['hidden', 'hide', 'none', 'false', 'off', 'no'].includes(word) ? 'hidden'
+    : ['collapsed', 'collapse', 'closed', 'close'].includes(word) ? 'collapsed' : 'open';
+  const leave = new Set([READING_KEY, 'properties', 'newName', ...skip]);
+  const rows = all.filter(p => !leave.has(p.name)).map(p => ({
+    name: p.name,
+    value: Array.isArray(p.value) ? p.value.filter(v => String(v).trim() !== '').join(', ') : String(p.value ?? '').trim(),
+  }));
+  return { mode, rows };
+}

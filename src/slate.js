@@ -5,7 +5,7 @@ import { markWordChanges, planChanges } from './changes.js';
 import { watchPlayer } from './video-bridge.js';
 import { installFollowing } from './follow.js';
 import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, gridPage, gridValues, parseCard, sortRows, sqlCardResult } from './cards.js';
-import { propertyRows, readProperties, setProperties, templateProperties, typedValue, inferPropertyType, PROPERTY_TYPES, hasTemplateBlock, setTemplateProperties } from './properties.js';
+import { propertyRows, readProperties, setProperties, templateProperties, typedValue, inferPropertyType, PROPERTY_TYPES, hasTemplateBlock, setTemplateProperties, readingProperties } from './properties.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
 import { slideAt, splitSlides } from './slides.js';
 import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText, splitFrontMatter } from './forms.js';
@@ -788,7 +788,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     });
     element.replaceChildren(blocks);
     element.querySelectorAll('.live-block').forEach(block => block.removeAttribute('contenteditable'));
-    if (options.title !== false) showFrontMatterTitle(element, text);
+    showFrontMatterTitle(element, text, options);
     if (options.footnotes !== false) {
       const notes = footnotesSection(footnotes);
       if (notes) element.appendChild(notes);
@@ -1127,12 +1127,28 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
   }
 
   /** Preview: the front matter's title as the page's heading (see frontMatterHeading). */
-  function showFrontMatterTitle(pane, markdown) {
+  function showFrontMatterTitle(pane, markdown, options = {}) {
     const block = pane.querySelector(':scope > .live-block.is-front-matter');
-    const title = block ? frontMatterHeading(markdown) : '';
-    if (!block || !title) return;
+    if (!block) return;
+    const title = options.title === false ? '' : frontMatterHeading(markdown);
+    // Preview's read-only properties (0.39.0): a note that is mostly properties (a filed form)
+    // looked blank to anyone reading it. `show-properties: open | collapsed | hidden` per note.
+    const reading = options.properties === false ? { mode: 'hidden', rows: [] }
+      : readingProperties(markdown, title ? ['title', 'subject'] : []);
+    const panel = reading.mode !== 'hidden' && reading.rows.length ? readingPropertiesPanel(reading) : '';
+    if (!title && !panel) return;
     block.classList.add('has-title');
-    block.innerHTML = `<h1 class="front-matter-title">${escapeHtml(title)}</h1>`;
+    if (panel) block.classList.add('has-properties');
+    block.innerHTML = (title ? `<h1 class="front-matter-title">${escapeHtml(title)}</h1>` : '') + panel;
+  }
+
+  function readingPropertiesPanel({ mode, rows }) {
+    const items = rows.map(r => `<div class="slate-property"><dt class="slate-property-name">${escapeHtml(r.name)}</dt>`
+      + `<dd class="slate-property-value">${r.value ? escapeHtml(r.value) : '<span class="slate-property-empty">—</span>'}</dd></div>`).join('');
+    return `<details class="slate-properties is-reading"${mode === 'collapsed' ? '' : ' open'}>`
+      + `<summary class="slate-properties-head"><span class="slate-properties-title">Properties</span>`
+      + `<span class="slate-properties-count">${rows.length}</span></summary>`
+      + `<dl class="slate-properties-list">${items}</dl></details>`;
   }
 
   /** The text without its HTML comments (an unclosed one runs to the end). */

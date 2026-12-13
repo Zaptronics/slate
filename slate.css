@@ -719,6 +719,18 @@
 .slate-editor-host .slate-property:hover .slate-property-remove,
 .slate-editor-host .slate-property-remove:focus-visible{ opacity: 1; }
 .slate-editor-host .slate-property-new{ grid-column: 1 / -1; font: inherit; padding: 3px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel, transparent); color: inherit; }
+/* Preview: the note's properties, read-only (0.39.0); `show-properties: collapsed` starts it closed. */
+.slate-editor-host .slate-properties.is-reading{ margin: 0 0 .9em; }
+.slate-editor-host .slate-properties.is-reading > summary{ cursor: pointer; list-style: none; margin-bottom: 0; user-select: none; }
+.slate-editor-host .slate-properties.is-reading > summary::-webkit-details-marker{ display: none; }
+.slate-editor-host .slate-properties.is-reading > summary::before{ content: '\25B8'; color: var(--text-muted); font-size: .8em; transition: transform .15s; }
+.slate-editor-host .slate-properties.is-reading[open] > summary{ margin-bottom: 4px; }
+.slate-editor-host .slate-properties.is-reading[open] > summary::before{ transform: rotate(90deg); }
+.slate-editor-host .slate-properties-count{ color: var(--text-muted); font-size: .8em; }
+.slate-editor-host .slate-properties.is-reading .slate-properties-list{ grid-template-columns: minmax(90px, max-content) 1fr; margin: 0; }
+.slate-editor-host .slate-properties.is-reading dd.slate-property-value{ margin: 0; padding: 1px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.slate-editor-host .slate-property-empty{ color: var(--text-muted); }
+.slate-editor-host .live-block.is-front-matter.has-properties .front-matter-title{ margin-bottom: .4em; }
 /* A template's fields (0.37.0): name, type and settings, a preview of the control, remove. */
 .slate-editor-host .slate-template-add,
 .slate-editor-host .slate-template-use{ font: inherit; font-size: .85em; padding: 1px 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; }
