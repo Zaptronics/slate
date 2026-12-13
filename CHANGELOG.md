@@ -14,7 +14,7 @@ Security sweep 2026-12-10 (thread "Sweep source and infrastructure for security 
 - **Dependencies**: KaTeX 0.19.1 (was 0.16.47; trust-bypass advisory), Mermaid 12.4.1 (was 12.1.0), DOMPurify 3.5.1 through `overrides` (was 3.4.17; SAFE_FOR_TEMPLATES bypass). `npm audit`: 0 vulnerabilities. Bundles rebuilt.
 - **CI**: GitHub actions pinned to commit SHAs.
 - `src/slate.js` (`outsideHost`, `outsideBlocked`, placeholders, `createVideoPlayer`), `slate.css`, `slate-editor.d.ts` (`trustedOrigins`). `APP_VERSION` 0.37.1.
-- Tests: new `outside-content-check.mjs`; `video-players-check.mjs` checks the click gate. Claude ran every check in `test/` (21); all passed. Files on this computer (`localhost`, `*.localhost`, such as Slate Viewer's `http://asset.localhost`) count as the page's own. See docs/release-0.37.1.md.
+- Tests: new `outside-content-check.mjs`; `video-players-check.mjs` checks the click gate. Claude ran every check in `test/` (21); all passed. Files on this computer (`localhost`, `*.localhost`, such as Slate Viewer's `http://asset.localhost`) count as the page's own. See docs/released/release-0.37.1.md.
 
 ## 0.37.0 - Template field designer and lens fixes (2026-12-12)
 
