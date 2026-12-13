@@ -7,6 +7,7 @@ import { installFollowing } from './follow.js';
 import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, gridPage, gridValues, parseCard, sortRows, sqlCardResult } from './cards.js';
 import { propertyRows, readProperties, setProperties, templateProperties, typedValue, inferPropertyType, PROPERTY_TYPES, hasTemplateBlock, setTemplateProperties } from './properties.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
+import { slideAt, splitSlides } from './slides.js';
 import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText, splitFrontMatter } from './forms.js';
 import {
   CALLOUT_KINDS, INLINE_FORMATS, blockIdOf, commentAt, commentBlockEnd, footnoteDefinition, footnoteDefinitionEnd, footnoteKey,
@@ -21,7 +22,7 @@ import {
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.38.0';
+  const APP_VERSION = '0.39.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -768,6 +769,147 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     updateDocumentOutline();
   }
 
+
+
+  // ---- Slides (0.39.0, Obsidian release H) -------------------------------------------------------
+  // present() shows the note as slides over the whole window: `---` with a blank line before it
+  // starts a slide (slides.js). Each slide is drawn like Preview (pictures, diagrams, maths, code
+  // colours, cards). → ↓ Space Page Down and a click on the right half go on; ← ↑ Page Up and the
+  // left half go back; Home and End jump; F full screen; Escape ends. slate:present fires with
+  // { open, slide, slides } as it opens, moves and ends.
+
+  let slideShow = null;
+
+  async function present(options = {}) {
+    if (slideShow) return true;
+    const note = selectedNote();
+    if (!note || state.plainText) return false;
+    const slides = splitSlides(note.content || '');
+    if (!slides.length) return false;
+    const line = Number.isInteger(options.slide) ? null : (Number.isInteger(options.line) ? options.line : getCursorOrTopLine());
+    let index = Number.isInteger(options.slide) ? Math.max(0, Math.min(slides.length - 1, options.slide)) : slideAt(slides, line ?? 0);
+
+    const overlay = document.createElement('div');
+    // The editor's own class, so slides look like Preview (its colours and typography).
+    overlay.className = 'slate-editor-host slate-slides';
+    overlay.tabIndex = -1;
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-label', 'Slides');
+    overlay.dataset.theme = mountHost?.dataset.theme || 'light';
+    const stage = document.createElement('div');
+    stage.className = 'slate-slides-stage';
+    const footnotes = footnoteNumbering(note.content || '');
+    const sections = slides.map((slide, i) => {
+      const section = document.createElement('section');
+      section.className = 'slate-slide preview-pane view-only';
+      section.dataset.slide = String(i);
+      section.hidden = true;
+      withFootnotes(footnotes, () => {
+        splitMarkdownIntoLiveBlocks(slide.source).forEach(source => section.appendChild(createLiveBlock(source)));
+      });
+      section.querySelectorAll('.live-block').forEach(block => block.removeAttribute('contenteditable'));
+      stage.appendChild(section);
+      return section;
+    });
+    const bar = document.createElement('div');
+    bar.className = 'slate-slides-bar';
+    bar.innerHTML = `<button type="button" data-go="-1" aria-label="Previous slide" title="Previous (←)">‹</button>`
+      + `<span class="slate-slides-count" aria-live="polite"></span>`
+      + `<button type="button" data-go="1" aria-label="Next slide" title="Next (→)">›</button>`
+      + `<button type="button" data-full aria-label="Full screen" title="Full screen (F)">⛶</button>`
+      + `<button type="button" data-end aria-label="End the slides" title="End (Escape)">✕</button>`;
+    overlay.append(stage, bar);
+    (mountHost.ownerDocument?.body ?? document.body).appendChild(overlay);
+
+    for (const section of sections) {
+      hydrateObsidian(section);
+      hydrateDiagrams(section);
+      hydrateCode(section);
+      hydrateEmbeds(section);
+      hydrateCards(section);
+      hydrateWikiLinks(section);
+    }
+    void Promise.all(sections.map(section => hydrateAttachments(section))).catch(() => {});
+
+    const count = bar.querySelector('.slate-slides-count');
+    const show = (next) => {
+      index = Math.max(0, Math.min(slides.length - 1, next));
+      sections.forEach((section, i) => { section.hidden = i !== index; });
+      count.textContent = `${index + 1} / ${slides.length}`;
+      sections[index].scrollTop = 0;
+      fit(sections[index]);
+      dispatchEditorEvent('slate:present', { open: true, slide: index, slides: slides.length });
+    };
+    // A slide taller than the screen is shrunk to fit, down to half size; past that it scrolls.
+    const fit = (section) => {
+      section.style.removeProperty('--slide-scale');
+      const room = stage.clientHeight;
+      const need = section.scrollHeight;
+      if (room && need > room) section.style.setProperty('--slide-scale', String(Math.max(0.5, room / need)));
+    };
+    const end = () => {
+      if (!slideShow) return;
+      removeEventListener('keydown', onKey, true);
+      removeEventListener('resize', onResize);
+      if (document.fullscreenElement === overlay) void document.exitFullscreen?.().catch(() => {});
+      destroyMediaPlayers(overlay);
+      overlay.remove();
+      const at = slides[index]?.line ?? 0;
+      slideShow = null;
+      dispatchEditorEvent('slate:present', { open: false, slide: index, slides: slides.length, line: at });
+    };
+    const onKey = (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const k = event.key;
+      let handled = true;
+      if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === ' ' || k === 'Enter') show(index + 1);
+      else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace') show(index - 1);
+      else if (k === 'Home') show(0);
+      else if (k === 'End') show(slides.length - 1);
+      else if (k === 'Escape') { if (document.fullscreenElement !== overlay) end(); else handled = false; }
+      else if (k === 'f' || k === 'F') toggleFull();
+      else handled = false;
+      if (handled) { event.preventDefault(); event.stopPropagation(); }
+    };
+    const toggleFull = () => {
+      if (document.fullscreenElement === overlay) void document.exitFullscreen?.().catch(() => {});
+      else void overlay.requestFullscreen?.().catch(() => {});
+    };
+    const onResize = () => fit(sections[index]);
+    overlay.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const button = target?.closest('button');
+      if (button?.dataset.go) { show(index + Number(button.dataset.go)); return; }
+      if (button?.hasAttribute('data-end')) { end(); return; }
+      if (button?.hasAttribute('data-full')) { toggleFull(); return; }
+      // Links, pictures that zoom, diagrams, players and cards keep their own clicks.
+      if (target?.closest('a, button, input, select, textarea, video, iframe, .slate-diagram, .slate-card, summary')) return;
+      const box = overlay.getBoundingClientRect();
+      show(event.clientX < box.left + box.width / 3 ? index - 1 : index + 1);
+    });
+    addEventListener('keydown', onKey, true);
+    addEventListener('resize', onResize);
+    slideShow = { end, show: (i) => show(i), get index() { return index; }, count: slides.length };
+    show(index);
+    overlay.focus();
+    return true;
+  }
+
+  /** The cursor's line in Edit and Source, else the top line shown in Preview. */
+  function getCursorOrTopLine() {
+    if (state.editorMode !== 'view') {
+      const at = el.markdownEditor?.selectionStart;
+      const text = el.markdownEditor?.value ?? '';
+      if (Number.isInteger(at)) return text.slice(0, at).split('\n').length - 1;
+    }
+    return getTopLine() ?? 0;
+  }
+
+  function endPresent() {
+    if (!slideShow) return false;
+    slideShow.end();
+    return true;
+  }
 
   function splitMarkdownIntoLiveBlocks(markdown) {
     const lines = String(markdown).replace(/\r\n?/g, '\n').split('\n');
@@ -7019,6 +7161,21 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       unfoldAll() {
         return state.editorMode === 'edit' ? el.markdownEditor.unfoldAll() : false;
       },
+      /** Shows the note as slides over the window, split at `---` (0.39.0); false for none. */
+      present(options) {
+        return present(options);
+      },
+      /** Ends the slides; false when they weren't showing. */
+      endPresent() {
+        return endPresent();
+      },
+      isPresenting() {
+        return !!slideShow;
+      },
+      /** The note's slides (0.39.0): their first lines, for a host's slide count. */
+      getSlides() {
+        return splitSlides(selectedNote()?.content || '').map(s => ({ line: s.line }));
+      },
       /** Words and characters of the document after its front matter, and of the selection (0.35.0). */
       getStats() {
         return getStats();
@@ -7154,7 +7311,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       'onDocumentComplete', 'focus', 'setPlainText', 'isPlainText',
       'startCollab', 'stopCollab', 'isCollab', 'getSendableUpdates', 'receiveUpdates', 'setRemoteCursors',
       'revealAnchor', 'setWikiHost',
-      'setSlashHost', 'insertText', 'replaceRanges', 'foldAll', 'unfoldAll', 'getStats'
+      'setSlashHost', 'insertText', 'replaceRanges', 'foldAll', 'unfoldAll', 'getStats',
+      'present', 'endPresent', 'isPresenting', 'getSlides'
     ];
     methodNames.forEach(name => {
       facade[name] = (...args) => mountedApi[name](...args);

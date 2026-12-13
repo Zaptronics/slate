@@ -1859,3 +1859,31 @@
 .slate-editor-host .is-following.media-source-toggle,
 .slate-editor-host .is-following.slate-code-copy,
 .slate-editor-host .is-following.slate-diagram-tools{ z-index: 5; transition: none; }
+
+/* Slides (0.39.0, Obsidian release H): a note shown one slide at a time over the whole window. */
+.slate-editor-host.slate-slides{
+  position: fixed; inset: 0; z-index: 5000; width: auto; height: auto;
+  display: flex; flex-direction: column; background: var(--panel); outline: none;
+}
+.slate-editor-host.slate-slides .slate-slides-stage{ position: relative; flex: 1; min-height: 0; display: flex; }
+.slate-editor-host.slate-slides .slate-slide{
+  --slide-scale: 1;
+  flex: 1; display: flex; flex-direction: column; justify-content: center;
+  width: 100%; max-width: 1100px; margin: 0 auto; padding: 5vh 6vw;
+  font-size: calc(clamp(18px, 2.4vw, 34px) * var(--slide-scale)); line-height: 1.45;
+  overflow: auto;
+}
+.slate-editor-host.slate-slides .slate-slide .live-block{ cursor: default; }
+.slate-editor-host.slate-slides .slate-slide :is(h1){ font-size: 2em; }
+.slate-editor-host.slate-slides .slate-slide :is(h2){ font-size: 1.55em; }
+.slate-editor-host.slate-slides .slate-slide img{ max-height: 60vh; object-fit: contain; }
+.slate-editor-host.slate-slides .slate-slides-bar{
+  position: absolute; right: 14px; bottom: 12px; display: flex; align-items: center; gap: 2px;
+  padding: 3px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-muted);
+  color: var(--text-muted); font-size: 13px; opacity: .55; transition: opacity .2s;
+}
+.slate-editor-host.slate-slides .slate-slides-bar:hover, .slate-editor-host.slate-slides .slate-slides-bar:focus-within{ opacity: 1; }
+.slate-editor-host.slate-slides .slate-slides-bar button{ border: 0; background: none; cursor: pointer; padding: 2px 8px; border-radius: 5px; font-size: 16px; }
+.slate-editor-host.slate-slides .slate-slides-bar button:hover{ background: var(--panel-hover); color: var(--text); }
+.slate-editor-host.slate-slides .slate-slides-count{ min-width: 54px; text-align: center; font-variant-numeric: tabular-nums; }
+@media print{ .slate-editor-host.slate-slides{ display: none; } }

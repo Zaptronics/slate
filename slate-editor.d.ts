@@ -584,6 +584,19 @@ export interface SlateEditorApi {
   foldAll(): boolean;
   /** Shows every folded part again (0.35.0). */
   unfoldAll(): boolean;
+  /**
+   * Shows the note as slides over the whole window (0.39.0, Obsidian release H): a line of only `---`
+   * with a blank line before it starts the next slide. Opens at the slide holding the cursor (or the
+   * top line in Preview), or at `slide` / `line` when given. Arrow keys, Space and Page Up/Down move,
+   * F is full screen, Escape ends. `slate:present` fires with { open, slide, slides, line? }.
+   * false when there is nothing to show (no note, a code file).
+   */
+  present(options?: { slide?: number; line?: number }): Promise<boolean>;
+  /** Ends the slides; false when they weren't showing. */
+  endPresent(): boolean;
+  isPresenting(): boolean;
+  /** The note's slides, by the 0-based line each starts on. */
+  getSlides(): { line: number }[];
   /** Words and characters (0.35.0). `slate:stats` fires with the same when they change. */
   getStats(): SlateStats;
   /**
