@@ -771,6 +771,38 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
 
 
 
+  /**
+   * Draws `markdown` into `element` as Preview draws a note (0.39.0): the slides and a host's own
+   * views, such as Slate Viewer's canvas cards. Pictures, diagrams, maths, code colours, embeds and
+   * cards are hydrated in it. The element needs the editor's styles: put it inside an element with
+   * the class `slate-editor-host` and give it the classes `preview-pane view-only`.
+   */
+  async function renderInto(element, markdown, options = {}) {
+    if (!element) return false;
+    destroyMediaPlayers(element);
+    const text = String(markdown ?? '');
+    const footnotes = footnoteNumbering(text);
+    const blocks = document.createDocumentFragment();
+    withFootnotes(footnotes, () => {
+      splitMarkdownIntoLiveBlocks(text).forEach(source => blocks.appendChild(createLiveBlock(source)));
+    });
+    element.replaceChildren(blocks);
+    element.querySelectorAll('.live-block').forEach(block => block.removeAttribute('contenteditable'));
+    if (options.title !== false) showFrontMatterTitle(element, text);
+    if (options.footnotes !== false) {
+      const notes = footnotesSection(footnotes);
+      if (notes) element.appendChild(notes);
+    }
+    hydrateObsidian(element);
+    hydrateDiagrams(element);
+    hydrateCode(element);
+    hydrateEmbeds(element);
+    hydrateCards(element);
+    hydrateWikiLinks(element);
+    await hydrateAttachments(element).catch(() => {});
+    return true;
+  }
+
   // ---- Slides (0.39.0, Obsidian release H) -------------------------------------------------------
   // present() shows the note as slides over the whole window: `---` with a blank line before it
   // starts a slide (slides.js). Each slide is drawn like Preview (pictures, diagrams, maths, code
@@ -798,16 +830,11 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     overlay.dataset.theme = mountHost?.dataset.theme || 'light';
     const stage = document.createElement('div');
     stage.className = 'slate-slides-stage';
-    const footnotes = footnoteNumbering(note.content || '');
     const sections = slides.map((slide, i) => {
       const section = document.createElement('section');
       section.className = 'slate-slide preview-pane view-only';
       section.dataset.slide = String(i);
       section.hidden = true;
-      withFootnotes(footnotes, () => {
-        splitMarkdownIntoLiveBlocks(slide.source).forEach(source => section.appendChild(createLiveBlock(source)));
-      });
-      section.querySelectorAll('.live-block').forEach(block => block.removeAttribute('contenteditable'));
       stage.appendChild(section);
       return section;
     });
@@ -821,15 +848,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     overlay.append(stage, bar);
     (mountHost.ownerDocument?.body ?? document.body).appendChild(overlay);
 
-    for (const section of sections) {
-      hydrateObsidian(section);
-      hydrateDiagrams(section);
-      hydrateCode(section);
-      hydrateEmbeds(section);
-      hydrateCards(section);
-      hydrateWikiLinks(section);
-    }
-    void Promise.all(sections.map(section => hydrateAttachments(section))).catch(() => {});
+    // Each slide is drawn like Preview; a slide's footnotes are listed at its foot.
+    await Promise.all(sections.map((section, i) => renderInto(section, slides[i].source, { title: false })));
 
     const count = bar.querySelector('.slate-slides-count');
     const show = (next) => {
@@ -7161,6 +7181,10 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       unfoldAll() {
         return state.editorMode === 'edit' ? el.markdownEditor.unfoldAll() : false;
       },
+      /** Draws Markdown into a host's element as Preview would (0.39.0), see renderInto. */
+      renderInto(element, markdown, options) {
+        return renderInto(element, markdown, options);
+      },
       /** Shows the note as slides over the window, split at `---` (0.39.0); false for none. */
       present(options) {
         return present(options);
@@ -7312,7 +7336,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       'startCollab', 'stopCollab', 'isCollab', 'getSendableUpdates', 'receiveUpdates', 'setRemoteCursors',
       'revealAnchor', 'setWikiHost',
       'setSlashHost', 'insertText', 'replaceRanges', 'foldAll', 'unfoldAll', 'getStats',
-      'present', 'endPresent', 'isPresenting', 'getSlides'
+      'present', 'endPresent', 'isPresenting', 'getSlides', 'renderInto'
     ];
     methodNames.forEach(name => {
       facade[name] = (...args) => mountedApi[name](...args);

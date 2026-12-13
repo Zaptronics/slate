@@ -88,7 +88,8 @@ async function support(description) {
 export async function languageForFile(url, fileName) {
   if (!fileName) return null;
   const list = await loadCatalogue(url);
-  return support(list.forFile(fileName));
+  // A canvas (JSON Canvas, 0.39.0) is JSON.
+  return support(list.forFile(/\.canvas$/i.test(fileName) ? `${fileName}.json` : fileName));
 }
 
 /** The language a fence's info string names, as languageForFile, or null. */

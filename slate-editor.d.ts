@@ -592,6 +592,13 @@ export interface SlateEditorApi {
    * false when there is nothing to show (no note, a code file).
    */
   present(options?: { slide?: number; line?: number }): Promise<boolean>;
+  /**
+   * Draws Markdown into `element` as Preview draws a note (0.39.0): pictures, diagrams, maths, code
+   * colours, embeds and cards included. Put the element inside one with the class `slate-editor-host`
+   * and give it `preview-pane view-only` for the editor's styles. `title: false` leaves front matter
+   * hidden instead of showing its title; `footnotes: false` leaves the footnote list out.
+   */
+  renderInto(element: HTMLElement, markdown: string, options?: { title?: boolean; footnotes?: boolean }): Promise<boolean>;
   /** Ends the slides; false when they weren't showing. */
   endPresent(): boolean;
   isPresenting(): boolean;

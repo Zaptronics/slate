@@ -116,6 +116,18 @@ try {
   assert.equal(await page.evaluate(() => window.editor.endPresent()), true);
   assert.equal(await page.evaluate(() => window.editor.endPresent()), false);
   assert.equal(await page.evaluate(() => window.editor.getMarkdown()), talk, 'the note is unchanged');
+  // renderInto: a host's own element drawn like Preview (the canvas cards use it).
+  const drawn = await page.evaluate(async () => {
+    const outer = document.createElement('div');
+    outer.className = 'slate-editor-host';
+    const card = document.createElement('div');
+    card.className = 'preview-pane view-only';
+    outer.appendChild(card);
+    document.body.appendChild(outer);
+    await window.editor.renderInto(card, '# Card\n\nSome **bold** and [[Other note]] and $x^2$.\n\n<script>window.ran = 1</script>');
+    return { h1: card.querySelector('h1')?.textContent.replace(/^#\s*/, ''), bold: !!card.querySelector('strong'), wiki: !!card.querySelector('.wiki-link'), ran: !!window.ran };
+  });
+  assert.deepEqual(drawn, { h1: 'Card', bold: true, wiki: true, ran: false }, 'renderInto draws Markdown, nothing runs');
   assert.deepEqual(errors, []);
   console.log('slides-check: all passed');
 } finally {
