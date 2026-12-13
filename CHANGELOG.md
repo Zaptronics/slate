@@ -1,10 +1,18 @@
 # Changelog
 
+## 0.39.0 - Slides, and Markdown drawn into a host's own views (2026-12-13)
+
+- **Slides** (Collumii Obsidian release H): `present()` shows the note as slides over the whole window, one at a time, drawn like Preview (pictures, diagrams, maths, code colours, cards). A line of only `---` with a blank line before it starts the next slide; `---` straight under text stays a heading underline, front matter is never a slide, and nothing inside a fence splits. Opens at the slide holding the cursor (or the top line in Preview). → ↓ Space Page Down and a click on the right two thirds go on; ← ↑ Page Up and the left third go back; Home and End jump; F is full screen; Escape ends. A slide taller than the window shrinks to fit, down to half size. `slate:present` fires with `{ open, slide, slides, line? }`. Also `endPresent()`, `isPresenting()`, `getSlides()`. New `src/slides.js` (`splitSlides`, `slideAt`).
+- **`renderInto(element, markdown, options)`**: draws Markdown into a host's own element as Preview does, hydrated (Slate Viewer's canvas cards use it). Nothing in the Markdown runs (the same filtering as Preview).
+- A `.canvas` file (JSON Canvas) is coloured as JSON.
+- `src/slate.js`, `src/slides.js`, `src/code-languages.js`, `slate.css`, `slate-editor.d.ts`. `APP_VERSION` 0.39.0.
+- Tests: new `test/slides-check.mjs` (in the release workflow): where notes break into slides, present() keys, bar, clicks, fit, Escape and the event, opening at the cursor's slide, renderInto (nothing runs). Claude ran every check in `test/` (22); all passed. See docs/release-0.39.0.md.
+
 ## 0.38.0 - Headings and card buttons follow the page (2026-12-12)
 
 - **Following headings and buttons** (Collumii Obsidian release G, Dave 2026-12-12): when a table, card, diagram, callout or code block is taller than the view and scrolled past its top, its heading row (tables) and the buttons at its top right (✎, Copy, the diagram zoom tools, Show source) move down with the view and stay at the top of the block until the block has gone. Preview, Edit and read-only views. New `src/follow.js` (`installFollowing`, a capture scroll listener with one frame per scroll); `slate.css` gives a following heading row the panel background and a shadow.
 - `src/slate.js` (mount installs it), `slate.css`. `APP_VERSION` 0.38.0.
-- Tests: new `test/follow-check.mjs` (in the release workflow): a heading row reaches the view top and goes back in place above the table, never leaves its table; Copy follows a long code block; the heading row follows in Edit; a callout's ✎ follows. Claude ran every check in `test/` (21); all passed. See docs/release-0.38.0.md.
+- Tests: new `test/follow-check.mjs` (in the release workflow): a heading row reaches the view top and goes back in place above the table, never leaves its table; Copy follows a long code block; the heading row follows in Edit; a callout's ✎ follows. Claude ran every check in `test/` (21); all passed. See docs/released/release-0.38.0.md.
 
 ## 0.37.1 - Outside pictures and videos wait for a click; KaTeX, Mermaid, DOMPurify updated (2026-12-12)
 
