@@ -2611,7 +2611,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     const note = result.skipped.length
       ? `<p class="slate-base-note">Shown in Obsidian only: ${escapeHtml(result.skipped.join(', '))}. They stay in the base as they are.</p>`
       : '';
-    return `<div class="slate-base" role="group" aria-label="Obsidian base">${cards}${note}</div>`;
+    // Kept with the cards so a later baseRoot (the host found the vault) draws them again (refreshCards).
+    return `<div class="slate-base" role="group" aria-label="Obsidian base" data-base-text="${escapeAttribute(text)}" data-base-root="${escapeAttribute(baseRoot())}"${options.title ? ` data-base-title="${escapeAttribute(options.title)}"` : ''}>${cards}${note}</div>`;
   }
 
   function cardHtml(code) {
@@ -2670,12 +2671,27 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
 
   function refreshCards(options = {}) {
     if (!mountHost) return;
+    redrawMovedBases(mountHost);
     const now = Date.now();
     for (const element of mountHost.querySelectorAll('.slate-card[data-card-started]')) {
       if (options.ifOlderThan && now - Number(element.dataset.cardLoaded || 0) < options.ifOlderThan) continue;
       // A form someone is filling in keeps its answers: only whether it shows is checked again.
       if (element.dataset.show === 'form') applyCardCondition(element);
       else void loadCard(element);
+    }
+  }
+
+  /** Bases drawn before the host knew where the vault starts (baseRoot) are drawn again from their text. */
+  function redrawMovedBases(root) {
+    const now = baseRoot();
+    for (const base of root.querySelectorAll('.slate-base[data-base-root]')) {
+      if (base.dataset.baseRoot === now) continue;
+      const fresh = document.createElement('div');
+      fresh.innerHTML = baseHtml(base.dataset.baseText || '', { title: base.dataset.baseTitle || '' });
+      const replacement = fresh.firstElementChild;
+      if (!replacement) continue;
+      base.replaceWith(replacement);
+      hydrateCards(replacement);
     }
   }
 

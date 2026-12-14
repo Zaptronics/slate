@@ -270,6 +270,8 @@ export function baseCards(text, { root = '/', title = '' } = {}) {
       columns.push(field);
     }
     if (!seen.has('name')) columns.unshift('name');
+    // Metatrash answers at most 30 columns.
+    if (columns.length > 30) { own.skipped.push('columns after the 30th'); columns.length = 30; }
     let sort = '';
     const sorts = Array.isArray(view.sort) ? view.sort : [];
     if (sorts.length) {

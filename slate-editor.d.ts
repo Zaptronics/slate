@@ -607,7 +607,7 @@ export interface SlateEditorApi {
    * and give it `preview-pane view-only` for the editor's styles. `title: false` leaves front matter
    * hidden instead of showing its title; `footnotes: false` leaves the footnote list out.
    */
-  renderInto(element: HTMLElement, markdown: string, options?: { title?: boolean; footnotes?: boolean }): Promise<boolean>;
+  renderInto(element: HTMLElement, markdown: string, options?: { title?: boolean; footnotes?: boolean; /** Preview's Properties box (0.39.0); false leaves it out. */ properties?: boolean }): Promise<boolean>;
   /** Ends the slides; false when they weren't showing. */
   endPresent(): boolean;
   isPresenting(): boolean;
