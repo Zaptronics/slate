@@ -506,7 +506,7 @@ const AUDIO_TYPES = new Set(['mp3', 'wav', 'ogg', 'oga', 'm4a', 'flac', 'aac', '
 
 /**
  * An embed's inside (![[ and ]] taken off): the link as parseWikiTarget reads it, the kind of file
- * its name ends with (image, video, audio, pdf, note or file), and a size (|300 or |300x200).
+ * its name ends with (image, video, audio, pdf, canvas, base, note or file), and a size (|300 or |300x200).
  */
 export function parseEmbed(inner) {
   const link = parseWikiTarget(inner);
@@ -516,6 +516,9 @@ export function parseEmbed(inner) {
   else if (VIDEO_TYPES.has(extension)) kind = 'video';
   else if (AUDIO_TYPES.has(extension)) kind = 'audio';
   else if (extension === 'pdf') kind = 'pdf';
+  // Obsidian's own files (0.39.0): a board and a base, drawn in the note by the host and by Slate.
+  else if (extension === 'canvas') kind = 'canvas';
+  else if (extension === 'base') kind = 'base';
   else if (extension && extension !== 'md' && /[a-z]/.test(extension) && extension.length <= 5) kind = 'file';
   const size = /^\s*(\d{1,5})(?:\s*x\s*(\d{1,5}))?\s*$/.exec(link.alias);
   return {

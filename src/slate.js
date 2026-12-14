@@ -8,6 +8,7 @@ import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, gr
 import { propertyRows, readProperties, setProperties, templateProperties, typedValue, inferPropertyType, PROPERTY_TYPES, hasTemplateBlock, setTemplateProperties, readingProperties } from './properties.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
 import { slideAt, splitSlides } from './slides.js';
+import { baseCards } from './bases.js';
 import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText, splitFrontMatter } from './forms.js';
 import {
   CALLOUT_KINDS, INLINE_FORMATS, blockIdOf, commentAt, commentBlockEnd, footnoteDefinition, footnoteDefinitionEnd, footnoteKey,
@@ -2580,7 +2581,37 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
   let cardTimer = null;
 
   function cardLanguage(info) {
-    return String(info || '').trim().split(/\s+/)[0].toLowerCase() === 'card';
+    const word = String(info || '').trim().split(/\s+/)[0].toLowerCase();
+    // An Obsidian base (0.39.0) draws as cards too: one grid card per view (bases.js).
+    return word === 'card' || word === 'base';
+  }
+
+  function baseLanguage(info) {
+    return String(info || '').trim().split(/\s+/)[0].toLowerCase() === 'base';
+  }
+
+  /** Where the vault starts in the space for a base's folders: the card host's baseRoot, else "/". */
+  function baseRoot() {
+    const root = state.cardHost?.baseRoot;
+    const value = typeof root === 'function' ? root() : root;
+    return typeof value === 'string' && value.startsWith('/') ? value : '/';
+  }
+
+  /**
+   * An Obsidian base (a ```base block, a .base file, or ![[x.base]]) as grid cards, one per view,
+   * with a line naming what only Obsidian shows. The base's text is never changed here.
+   */
+  function baseHtml(code, options = {}) {
+    const text = Array.isArray(code) ? code.join('\n') : String(code ?? '');
+    const result = baseCards(text, { root: baseRoot(), title: options.title || '' });
+    if (result.error) {
+      return `<div class="slate-base has-error"><div class="slate-card has-error" data-size="full"><div class="slate-card-error">${escapeHtml(result.error)}</div></div></div>`;
+    }
+    const cards = result.cards.map(card => cardHtml(card.lines)).join('');
+    const note = result.skipped.length
+      ? `<p class="slate-base-note">Shown in Obsidian only: ${escapeHtml(result.skipped.join(', '))}. They stay in the base as they are.</p>`
+      : '';
+    return `<div class="slate-base" role="group" aria-label="Obsidian base">${cards}${note}</div>`;
   }
 
   function cardHtml(code) {
@@ -3420,6 +3451,64 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     hydrateMaths(root);
     hydrateWikiEmbeds(root);
     hydrateNoteEmbeds(root);
+    hydrateBoardEmbeds(root);
+  }
+
+  /**
+   * ![[Board.canvas]] and ![[Books.base]] (0.39.0). A board: wikiHost.canvas(element, name, { editable })
+   * draws it and gives back a function that takes it away (called when the element leaves the page).
+   * A base: wikiHost.read(name) gives its text, drawn as its cards.
+   */
+  function hydrateBoardEmbeds(root) {
+    for (const element of root?.querySelectorAll?.('.slate-canvas-embed:not([data-embed-started]), .slate-base-embed:not([data-embed-started])') ?? []) {
+      element.dataset.embedStarted = 'true';
+      void drawBoardEmbed(element);
+    }
+  }
+
+  async function drawBoardEmbed(element) {
+    const kind = element.dataset.embedKind;
+    const content = element.querySelector(`:scope > .slate-${kind}-embed-content`);
+    const name = element.dataset.noteName || '';
+    const host = state.wikiHost;
+    if (!content) return;
+    const say = text => { content.innerHTML = `<p class="slate-note-embed-note">${escapeHtml(text)}</p>`; };
+    if (kind === 'canvas') {
+      if (typeof host?.canvas !== 'function') { element.classList.add('is-link-only'); return; }
+      try {
+        const stop = await host.canvas(content, name, { editable: !state.readOnly && !state.changes && !state.fill });
+        if (typeof stop === 'function') watchRemoval(element, stop);
+      } catch (error) {
+        say(error?.message || `Can't show ${name}.`);
+      }
+      return;
+    }
+    if (typeof host?.read !== 'function') { element.classList.add('is-link-only'); return; }
+    say('Loading…');
+    let text = null;
+    try {
+      text = await host.read(name);
+    } catch (error) {
+      console.warn(error);
+    }
+    if (typeof text !== 'string') return say(`Can't show ${name}.`);
+    content.innerHTML = baseHtml(text, { title: name.replace(/^.*\//, '').replace(/\.base$/i, '') });
+    hydrateCards(content);
+  }
+
+  /** Calls `stop` once `element` has left the page (a re-render, Edit redrawing a widget). */
+  function watchRemoval(element, stop) {
+    let done = false;
+    let seen = element.isConnected;
+    const observer = new MutationObserver(() => {
+      if (element.isConnected) { seen = true; return; }
+      // Edit builds a widget before it is on the page: only a board that was shown is taken away.
+      if (done || !seen) return;
+      done = true;
+      observer.disconnect();
+      try { stop(); } catch (error) { console.warn(error); }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
   }
 
   // ---- Footnotes ----
@@ -3689,6 +3778,15 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     if (embed.kind === 'video' || embed.kind === 'audio') {
       const media = `<${embed.kind} class="slate-wiki-${embed.kind}" data-wiki-src="${name}" data-wiki-kind="${embed.kind}" controls preload="metadata" aria-label="${label}"${embed.kind === 'video' ? size : ''}></${embed.kind}>`;
       return `<div class="slate-wiki-embed" data-embed-kind="${embed.kind}">${media}</div>`;
+    }
+    if (embed.kind === 'canvas' || embed.kind === 'base') {
+      // A board or a base (0.39.0): the host draws a board (wikiHost.canvas); a base is read
+      // (wikiHost.read) and drawn as its cards. Without the host, a link to the file.
+      // |300 sets a board's height (300x200: the height is 200).
+      const boardHeight = embed.kind === 'canvas' ? Math.min(embed.height || embed.width || 0, 2000) : 0;
+      return `<div class="slate-wiki-embed slate-${embed.kind}-embed" data-embed-kind="${embed.kind}" data-note-name="${name}">`
+        + `<div class="slate-${embed.kind}-embed-title">${wikiLinkHtml(embed, escapeHtml(embed.caption || embed.name))}</div>`
+        + `<div class="slate-${embed.kind}-embed-content"${boardHeight ? ` style="height:${boardHeight}px"` : ''}></div></div>`;
     }
     if (embed.kind === 'note') {
       const depth = Number(options.depth || 0);
@@ -4519,7 +4617,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
           continue;
         }
         if (cardLanguage(language) && !options.embedded) {
-          html.push(cardHtml(code));
+          html.push(baseLanguage(language) ? baseHtml(code) : cardHtml(code));
           continue;
         }
         const embed = options.embedded ? null : embedName(language, code);

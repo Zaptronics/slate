@@ -103,7 +103,7 @@ export interface SlateStats {
 }
 
 /** What an embed's name ends with (0.33.0): a picture, video, sound, PDF, other file, or a note. */
-export type SlateEmbedKind = "image" | "video" | "audio" | "pdf" | "file" | "note";
+export type SlateEmbedKind = "image" | "video" | "audio" | "pdf" | "canvas" | "base" | "file" | "note";
 
 /**
  * The host's side of ![[embeds]] (0.33.0). Both are optional and may answer with a promise.
@@ -115,6 +115,13 @@ export interface SlateWikiHost {
   resolve?(name: string, kind: SlateEmbedKind): string | Promise<string>;
   /** A note's Markdown for ![[note]], or null when the reader can't open it. Give only notes the reader may open. */
   read?(name: string): string | null | Promise<string | null>;
+  /**
+   * Draws ![[Board.canvas]] (0.39.0) into `element` (a box Slate sizes, 420 px high unless |N gives a
+   * height). `editable` is false in read-only views. Return a function to take the board away:
+   * Slate calls it once the embed has left the page. Without canvas, the embed is a link.
+   * A ![[Books.base]] embed is read with read(name) and drawn as the base's cards.
+   */
+  canvas?(element: HTMLElement, name: string, options: { editable: boolean }): (() => void) | void | Promise<(() => void) | void>;
   /**
    * Suggestions while [[ or ![[ is typed in Source or Edit mode (0.34.0): what to offer for `query`
    * (the text after [[ so far, maybe empty), best first. Slate adds a last row that writes the
@@ -197,6 +204,8 @@ export interface SlateNoticeStatus {
 
 export interface SlateCardHost {
   person?: { name?: string; email?: string };
+  /** Where the vault starts in the space for an Obsidian base's folders (0.39.0): "/" (the default) or "/Vault/". */
+  baseRoot?: string | (() => string);
   query(query: SlateCardQuery): Promise<SlateCardQueryResult>;
   read(path: string): Promise<{ text: string }>;
   notices(paths: string[]): Promise<SlateNoticeStatus[]>;

@@ -1,4 +1,4 @@
-# Slate 0.39.0: slides, properties in Preview, and Markdown drawn into a host's own views
+# Slate 0.39.0: slides, properties in Preview, Obsidian bases and boards in notes, and Markdown drawn into a host's own views
 
 Prepared 2026-12-13 by Claude (thread "Build Obsidian release H graph canvas slides"). On top of Slate 0.38.0.
 Vendored by Slate Viewer 0.98.0 and Collumii (Company 0.96.130, slateFiles).
@@ -7,9 +7,12 @@ Vendored by Slate Viewer 0.98.0 and Collumii (Company 0.96.130, slateFiles).
 next one), drawn like Preview. `renderInto(element, markdown)` draws Markdown into a host's element as Preview does
 (Slate Viewer's canvas cards). `.canvas` files are coloured as JSON. Preview shows a note's front matter as a read-only Properties box at the
 top (Dave 2026-12-13: property-only notes looked blank); `show-properties: open | collapsed | hidden` in the front
-matter sets it per note, open by default. Nothing changes in the Markdown.
+matter sets it per note, open by default. A ```` ```base ```` block (Obsidian's bases) draws as grid cards, one per
+view; `![[Board.canvas]]` and `![[Books.base]]` draw the board and the base inside a note. Nothing changes in the
+Markdown.
 
-**Host change**: optional. A host calls `editor.present()` (Slate Viewer: View › Present as Slides, Ctrl+Alt+P) and
+**Host change**: optional. For boards in notes the wiki host gives `canvas(element, name, { editable })`; for a base
+in a vault that starts below the space's top, the card host gives `baseRoot` ("/Vault/"). A host calls `editor.present()` (Slate Viewer: View › Present as Slides, Ctrl+Alt+P) and
 may use `renderInto` for its own views. The element needs an ancestor with the class `slate-editor-host` and the
 classes `preview-pane view-only` for the editor's styles.
 

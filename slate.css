@@ -1899,3 +1899,13 @@
 .slate-editor-host.slate-slides .slate-slides-bar button:hover{ background: var(--panel-hover); color: var(--text); }
 .slate-editor-host.slate-slides .slate-slides-count{ min-width: 54px; text-align: center; font-variant-numeric: tabular-nums; }
 @media print{ .slate-editor-host.slate-slides{ display: none; } }
+/* Obsidian bases (0.39.0): one grid card per view; what only Obsidian shows, named under them. */
+.slate-editor-host .slate-base{ display: grid; gap: 10px; margin: .6em 0; }
+.slate-editor-host .slate-base-note{ margin: 0; font-size: .82em; color: var(--text-muted); }
+/* ![[Board.canvas]] and ![[Books.base]] in a note (0.39.0): the host draws the board in the box. */
+.slate-editor-host .slate-canvas-embed,
+.slate-editor-host .slate-base-embed{ margin: .6em 0; }
+.slate-editor-host :is(.slate-canvas-embed-title, .slate-base-embed-title){ font-size: .85em; margin-bottom: 4px; }
+.slate-editor-host .slate-canvas-embed-content{ position: relative; height: 420px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; resize: vertical; }
+.slate-editor-host .slate-canvas-embed.is-link-only .slate-canvas-embed-content,
+.slate-editor-host .slate-base-embed.is-link-only .slate-base-embed-content{ display: none; }
