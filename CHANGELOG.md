@@ -4,7 +4,7 @@
 
 - **Phone toolbar** (Collumii small bugs, Dave 2026-12-14): only the formatting buttons scroll sideways now. Changes, Edit and Source stay put at the right instead of scrolling over the formatting buttons, and on a narrow screen (680 px or less) Edit and Source are icons (a pencil and `< >`), with their names as tooltips and labels.
 - **Theme variables for hosts** (Collumii Obsidian release I, the theme editor): a host may set `--font-body` (reading text), `--font-heading` (headings), `--text-size` (reading text size) and `--reading-width` (the text keeps to that width, centred, while the pane and its scroll bar still fill the window) on the editor host, besides the colours it could already set. Unset, everything looks as before.
-- New check `test/toolbar-theme-check.mjs` (in the release workflow).
+- New check `test/toolbar-theme-check.mjs` (in the release workflow). Claude ran every check in `test/` (24); all passed. See docs/release-0.40.0.md.
 
 ## 0.39.0 - Slides, properties in Preview, Obsidian bases and boards in notes, and Markdown drawn into a host's own views (2026-12-14)
 
@@ -15,7 +15,7 @@
 - **Boards and bases in notes**: `![[Board.canvas]]` asks the wiki host's new `canvas(element, name, { editable })` to draw the board in the note (420 px high; `|300` sets the height), and takes it away again when it leaves the page; `![[Books.base]]` is read with `read(name)` and drawn as its cards. Embed kinds `canvas` and `base`.
 - **Properties in Preview** (Dave 2026-12-13): a note's front matter shows as a read-only Properties box at the top of Preview (it only showed in Edit, so a note that is mostly properties, such as a filed form copy, looked blank to readers and to anyone signed out). A front-matter key `show-properties:` sets it per note: `open` (the default), `collapsed` (a closed "Properties" line that opens on a click) or `hidden`. A title shown as the page heading isn't repeated, and a template's `properties:` block and `newName` never show. `readingProperties()` in `src/properties.js`.
 - `src/slate.js`, `src/slides.js`, `src/bases.js`, `src/markdown-extras.js`, `src/properties.js`, `src/code-languages.js`, `slate.css`, `slate-editor.d.ts`. `APP_VERSION` 0.39.0.
-- Tests: new `test/slides-check.mjs` (in the release workflow): where notes break into slides, present() keys, bar, clicks, fit, Escape and the event, opening at the cursor's slide, renderInto (nothing runs); `test/front-matter-check.mjs` checks the Preview properties (open, collapsed, hidden, escaped values); new `test/bases-check.mjs` (in the release workflow): a base's YAML, its views as cards, ```` ```base ```` blocks, `![[x.base]]` and `![[x.canvas]]` embeds in Preview and Edit. Claude ran every check in `test/` (23); all passed. See docs/release-0.39.0.md.
+- Tests: new `test/slides-check.mjs` (in the release workflow): where notes break into slides, present() keys, bar, clicks, fit, Escape and the event, opening at the cursor's slide, renderInto (nothing runs); `test/front-matter-check.mjs` checks the Preview properties (open, collapsed, hidden, escaped values); new `test/bases-check.mjs` (in the release workflow): a base's YAML, its views as cards, ```` ```base ```` blocks, `![[x.base]]` and `![[x.canvas]]` embeds in Preview and Edit. Claude ran every check in `test/` (23); all passed. See docs/released/release-0.39.0.md.
 
 ## 0.38.0 - Headings and card buttons follow the page (2026-12-12)
 
