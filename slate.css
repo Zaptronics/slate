@@ -113,6 +113,10 @@
   align-items: center;
   gap: 4px;
   flex: 1 1 auto;
+  /* Only the formatting buttons scroll sideways (0.40.0): Changes, Edit and Source stay put at the
+     right instead of scrolling over them on a narrow screen. */
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 
 .slate-editor-host .view-button, .slate-editor-host .format-toolbar button{
@@ -161,10 +165,12 @@
   gap: 10px;
   padding: 5px 12px;
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  scrollbar-width: thin;
+  overflow: hidden;
   background: var(--panel);
 }
+
+.slate-editor-host .view-button{ display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.slate-editor-host .view-icon{ display: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 .slate-editor-host .format-toolbar button{
   flex: 0 0 auto;
@@ -438,6 +444,9 @@
   min-height: 0;
   overflow: auto;
   padding: 24px clamp(20px, 5vw, 72px) 80px;
+  /* A host's theme may set --reading-width (0.40.0): the text keeps to that width, centred, while
+     the pane (and its scroll bar) still fills the window. Unset, the text fills the pane. */
+  padding-inline: max(clamp(20px, 5vw, 72px), calc((100% - var(--reading-width, 100%)) / 2));
   background: var(--panel);
 }
 
@@ -487,7 +496,10 @@
 }
 
 .slate-editor-host .markdown-body{
-  font-size: 16px;
+  /* A host's theme may set the reading font, its size and the headings' font (0.40.0, the
+     Collumii theme editor). Unset, they are Slate's own. */
+  font-family: var(--font-body, var(--font-ui));
+  font-size: var(--text-size, 16px);
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
@@ -496,6 +508,7 @@
   line-height: 1.25;
   margin: 1.6em 0 .55em;
   letter-spacing: -0.025em;
+  font-family: var(--font-heading, inherit);
 }
 .slate-editor-host .markdown-body h1{ font-size: 2em; border-bottom: 1px solid var(--border); padding-bottom: .28em; }
 .slate-editor-host .markdown-body h2{ font-size: 1.55em; border-bottom: 1px solid var(--border); padding-bottom: .24em; }
@@ -660,7 +673,11 @@
 
 @media (max-width: 680px) {
   .slate-editor-host .format-toolbar{ padding-inline: 8px; }
-  .slate-editor-host .view-button{ min-width: 62px; padding-inline: 8px; }
+  /* A phone (0.40.0): Edit and Source are icons, so the switch takes little room from the tools. */
+  .slate-editor-host .view-button{ min-width: 34px; padding-inline: 8px; }
+  .slate-editor-host .view-icon{ display: block; }
+  .slate-editor-host .view-label{ display: none; }
+  .slate-editor-host .format-toolbar{ gap: 6px; }
   .slate-editor-host .preview-pane, .slate-editor-host .markdown-editor .cm-content{ padding-left: 18px; padding-right: 18px; }
 }
 

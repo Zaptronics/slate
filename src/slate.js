@@ -23,7 +23,7 @@ import {
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.39.0';
+  const APP_VERSION = '0.40.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -60,8 +60,8 @@ import {
         <button id="changesToggle" class="changes-toggle" type="button" aria-pressed="false" hidden
           title="Show what changed since another version">± Changes</button>
         <div id="viewSwitcher" class="view-switcher" role="group" aria-label="Editor mode">
-          <button class="view-button active" data-workspace-mode="edit" type="button" title="Edit with Obsidian-style Live Preview">Edit</button>
-          <button class="view-button" data-workspace-mode="source" type="button" title="Edit the complete raw Markdown source">Source</button>
+          <button class="view-button active" data-workspace-mode="edit" type="button" title="Edit with Obsidian-style Live Preview" aria-label="Edit"><svg class="view-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"></path></svg><span class="view-label">Edit</span></button>
+          <button class="view-button" data-workspace-mode="source" type="button" title="Edit the complete raw Markdown source" aria-label="Source"><svg class="view-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"></path></svg><span class="view-label">Source</span></button>
         </div>
       </div>
 

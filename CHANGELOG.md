@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.40.0 - Phone toolbar, and theme fonts and line length from the host (2026-12-16)
+
+- **Phone toolbar** (Collumii small bugs, Dave 2026-12-14): only the formatting buttons scroll sideways now. Changes, Edit and Source stay put at the right instead of scrolling over the formatting buttons, and on a narrow screen (680 px or less) Edit and Source are icons (a pencil and `< >`), with their names as tooltips and labels.
+- **Theme variables for hosts** (Collumii Obsidian release I, the theme editor): a host may set `--font-body` (reading text), `--font-heading` (headings), `--text-size` (reading text size) and `--reading-width` (the text keeps to that width, centred, while the pane and its scroll bar still fill the window) on the editor host, besides the colours it could already set. Unset, everything looks as before.
+- New check `test/toolbar-theme-check.mjs` (in the release workflow).
+
 ## 0.39.0 - Slides, properties in Preview, Obsidian bases and boards in notes, and Markdown drawn into a host's own views (2026-12-14)
 
 - **Slides** (Collumii Obsidian release H): `present()` shows the note as slides over the whole window, one at a time, drawn like Preview (pictures, diagrams, maths, code colours, cards). A line of only `---` with a blank line before it starts the next slide; `---` straight under text stays a heading underline, front matter is never a slide, and nothing inside a fence splits. Opens at the slide holding the cursor (or the top line in Preview). → ↓ Space Page Down and a click on the right two thirds go on; ← ↑ Page Up and the left third go back; Home and End jump; F is full screen; Escape ends. A slide taller than the window shrinks to fit, down to half size. `slate:present` fires with `{ open, slide, slides, line? }`. Also `endPresent()`, `isPresenting()`, `getSlides()`. New `src/slides.js` (`splitSlides`, `slideAt`).

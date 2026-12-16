@@ -54,6 +54,8 @@ jobs:
         run: node test/slides-check.mjs
       - name: Verify bases and boards in notes
         run: node test/bases-check.mjs
+      - name: Phone toolbar and theme variables check
+        run: node test/toolbar-theme-check.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: slate-component
