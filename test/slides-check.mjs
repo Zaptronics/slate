@@ -63,7 +63,7 @@ try {
     });
     await window.editor.setMarkdown(talk);
   }, talk);
-  assert.equal(await page.evaluate(() => window.editor.version), '0.40.1');
+  assert.equal(await page.evaluate(() => window.editor.version), '0.41.0');
   assert.deepEqual(await page.evaluate(() => window.editor.getSlides()), [{ line: 0 }, { line: 6 }, { line: 13 }]);
 
   const state = () => page.evaluate(() => {

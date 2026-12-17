@@ -675,6 +675,29 @@ export interface SlateEditorFacade {
   setAttachmentHandler(handler: SlateAttachmentHandler | null): void;
   /** Note properties (0.36.0). */
   readonly properties?: SlateProperties;
+  /** Base views (0.41.0): add view types drawn by the host's own code. */
+  readonly bases?: SlateBases;
+}
+
+/** A base view the host draws: `draw(body, ctx)` fills `body`; ctx as Slate's own views get it. */
+export interface SlateBaseViewType {
+  label?: string;
+  draw(body: HTMLElement, ctx: any): void;
+}
+
+/** A date in a base: `ms` since 1970, `hasTime` false for a whole day (then `ms` is UTC midnight). */
+export interface SlateBaseDate {
+  readonly ms: number;
+  readonly hasTime: boolean;
+  toString(): string;
+}
+
+export interface SlateBases {
+  /** Register (or replace) a view type, such as 'calendar'; a base's `type: calendar` view then draws with it. */
+  registerView(type: string, view: SlateBaseViewType): void;
+  viewTypes(): Array<{ type: string; label: string }>;
+  BaseDate: new (ms: number, hasTime?: boolean) => SlateBaseDate;
+  parseDate(text: string): SlateBaseDate | null;
 }
 
 declare global {

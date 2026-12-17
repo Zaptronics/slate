@@ -20,6 +20,12 @@ export function registerBaseView(type, definition) {
   viewTypes.set(String(type).toLowerCase(), definition);
 }
 
+// A view type the host registered (calendar, timeline...) draws as itself, not as a table.
+function withHostViews(base) {
+  for (const view of base.views) if (viewTypes.has(view.type)) view.drawAs = view.type;
+  return base;
+}
+
 export function baseViewTypes() {
   return [...viewTypes.entries()].map(([type, d]) => ({ type, label: d.label || type }));
 }
@@ -74,7 +80,7 @@ function select(options, value, onChange, label) {
  * can't be changed here, openFile(path), toast(message, isError), typedValue(type, raw), self }.
  */
 export async function drawBase(element, options) {
-  const base = readBase(options.text, { title: options.title || '' });
+  const base = withHostViews(readBase(options.text, { title: options.title || '' }));
   element.classList.add('slate-base-view');
   if (base.error) {
     element.replaceChildren(el('div', 'slate-card-message is-error', base.error));
@@ -302,7 +308,7 @@ async function saveView(element, state, change) {
   change(raw, base.yaml);
   const text = stringifyBase(base.yaml);
   // Read again, so the view drawn is the one the text says.
-  const again = readBase(text, { title: options.title || '' });
+  const again = withHostViews(readBase(text, { title: options.title || '' }));
   if (!again.error) state.base = again;
   paint(element, state);
   await refresh(element, state);

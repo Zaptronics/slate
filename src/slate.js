@@ -8,7 +8,8 @@ import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, gr
 import { propertyRows, readProperties, setProperties, templateProperties, typedValue, inferPropertyType, PROPERTY_TYPES, hasTemplateBlock, setTemplateProperties, readingProperties } from './properties.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
 import { slideAt, splitSlides } from './slides.js';
-import { drawBase as drawBaseView, refreshBase } from './base-view.js';
+import { drawBase as drawBaseView, refreshBase, registerBaseView, baseViewTypes } from './base-view.js';
+import { BaseDate, parseDate } from './base-expr.js';
 import './base-kanban.js';
 import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText, splitFrontMatter } from './forms.js';
 import {
@@ -246,6 +247,8 @@ import {
   });
   // Note properties (0.36.0) for hosts: read and change a note's front matter as Slate does.
   facade.properties = Object.freeze({ read: readProperties, set: setProperties, rows: propertyRows, templateProperties, setTemplate: setTemplateProperties, isTemplate: hasTemplateBlock, typedValue, inferType: inferPropertyType, types: PROPERTY_TYPES });
+  // Base views (0.41.0) for hosts: add a view type (calendar, timeline...) drawn by the host's own code.
+  facade.bases = Object.freeze({ registerView: registerBaseView, viewTypes: baseViewTypes, BaseDate, parseDate });
   window.SlateMarkdownEditor = facade;
 
   if (document.readyState === 'loading') {

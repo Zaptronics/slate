@@ -319,6 +319,18 @@ try {
   await page.click('.cm-content .slate-base .slate-base-tab:has-text("Board")');
   await page.waitForTimeout(300);
   assert.equal(await page.locator('.cm-content .slate-base .slate-base-board').count(), 1, 'edit: a tab click shows the board, not the text');
+  // A view type the host registers draws as itself.
+  const hosted = await page.evaluate(async jobs => {
+    window.SlateMarkdownEditor.bases.registerView('calendar', { label: 'Calendar', draw(body, ctx) { body.textContent = `calendar of ${ctx.result.shown}`; } });
+    await window.editor.setWorkspaceMode('preview');
+    await window.editor.setMarkdown(`\`\`\`base\n${jobs.replace(/type: table\n    name: All jobs/, 'type: calendar\n    name: Dates')}\`\`\`\n`);
+    await new Promise(r => setTimeout(r, 600));
+    [...document.querySelectorAll('#previewPane .slate-base-tab')].find(t => t.textContent.includes('Dates'))?.click();
+    await new Promise(r => setTimeout(r, 300));
+    return { text: document.querySelector('#previewPane .slate-base-body')?.textContent, types: window.SlateMarkdownEditor.bases.viewTypes().map(t => t.type) };
+  }, jobs);
+  assert.match(hosted.text || '', /^calendar of \d+$/, 'a host view draws as itself');
+  assert.ok(hosted.types.includes('calendar'));
   assert.deepEqual(errors, [], 'no page errors');
   console.log('Bases check passed: the model (filters, formulas, sorting, grouping, summaries, writing back), tabs, table edits, filters, the Kanban board, embeds.');
 } finally {
