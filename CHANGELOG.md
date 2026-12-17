@@ -1,10 +1,16 @@
 # Changelog
 
+## 0.40.1 - The host's theme in Edit too; line and paragraph spacing (2026-12-17)
+
+- **Edit follows the host's theme** (Collumii, Dave 2026-12-16: fonts, size and line length were ignored while editing): the live editor (`src/live-preview.js`) now takes `--font-body`, `--font-heading`, `--text-size` and `--reading-width` like Preview; before, only colours reached it. Tables and callouts in Edit follow the text size too.
+- **Line and paragraph spacing** (Dave 2026-12-17: just these two): a host may set `--line-height` (a number, Slate's own is 1.7) and `--paragraph-spacing` (a multiple: each step above 1 adds .85em between paragraphs, below 1 takes it away). Preview applies them to paragraphs; Edit to its lines and to the blank lines between paragraphs (`cm-slate-gap`, never inside code blocks). Unset, nothing changes.
+- `test/toolbar-theme-check.mjs` checks the variables in Edit as well, and both spacings. Claude ran every check in `test/` (24); all passed. See docs/release-0.40.1.md.
+
 ## 0.40.0 - Phone toolbar, and theme fonts and line length from the host (2026-12-16)
 
 - **Phone toolbar** (Collumii small bugs, Dave 2026-12-14): only the formatting buttons scroll sideways now. Changes, Edit and Source stay put at the right instead of scrolling over the formatting buttons, and on a narrow screen (680 px or less) Edit and Source are icons (a pencil and `< >`), with their names as tooltips and labels.
 - **Theme variables for hosts** (Collumii Obsidian release I, the theme editor): a host may set `--font-body` (reading text), `--font-heading` (headings), `--text-size` (reading text size) and `--reading-width` (the text keeps to that width, centred, while the pane and its scroll bar still fill the window) on the editor host, besides the colours it could already set. Unset, everything looks as before.
-- New check `test/toolbar-theme-check.mjs` (in the release workflow). Claude ran every check in `test/` (24); all passed. See docs/release-0.40.0.md.
+- New check `test/toolbar-theme-check.mjs` (in the release workflow). Claude ran every check in `test/` (24); all passed. See docs/released/release-0.40.0.md.
 
 ## 0.39.0 - Slides, properties in Preview, Obsidian bases and boards in notes, and Markdown drawn into a host's own views (2026-12-14)
 

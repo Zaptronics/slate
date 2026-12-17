@@ -877,6 +877,21 @@ export function livePreview(options) {
       }
     }
 
+    // Blank lines between paragraphs (outside code blocks) take the host's paragraph spacing
+    // (0.40.1, --paragraph-spacing on the editor host; unset, they are one line as before).
+    for (const { from, to } of view.visibleRanges) {
+      for (let pos = from; pos <= to;) {
+        const line = doc.lineAt(pos);
+        if (!line.text.trim() && !insideBlock(line.from)) {
+          const node = tree.resolveInner(line.from, 1);
+          let code = false;
+          for (let n = node; n; n = n.parent) if (n.name === 'FencedCode' || n.name === 'CodeBlock') { code = true; break; }
+          if (!code) lineClass(line, 'cm-slate-gap');
+        }
+        pos = line.to + 1;
+      }
+    }
+
     return Decoration.set(decorations, true);
   }
 
@@ -960,13 +975,17 @@ export const livePreviewHighlight = syntaxHighlighting(HighlightStyle.define([
 ]));
 
 const livePreviewTheme = EditorView.theme({
+  // A host's theme may set the reading font, its size, the headings' font, the line spacing, the
+  // paragraph spacing (0.40.1: the same variables as Preview; the line length is in slate.css).
   '.cm-scroller': {
-    fontFamily: 'var(--font-ui)',
-    fontSize: '16px',
-    lineHeight: '1.7',
+    fontFamily: 'var(--font-body, var(--font-ui))',
+    fontSize: 'var(--text-size, 16px)',
+    lineHeight: 'var(--line-height, 1.7)',
   },
   '.cm-line': { overflowWrap: 'anywhere' },
-  '.cm-slate-heading': { lineHeight: '1.25', letterSpacing: '-0.025em', paddingTop: '.75em', paddingBottom: '.3em' },
+  // One line as before, plus or minus what Preview adds between paragraphs (.85em a step).
+  '.cm-line.cm-slate-gap': { lineHeight: 'calc(var(--line-height, 1.7) * 1em + (var(--paragraph-spacing, 1) - 1) * .85em)' },
+  '.cm-slate-heading': { lineHeight: '1.25', letterSpacing: '-0.025em', paddingTop: '.75em', paddingBottom: '.3em', fontFamily: 'var(--font-heading, inherit)' },
   // Line elements take padding, never margins: CodeMirror measures their boxes.
   '.cm-slate-h1': { fontSize: '2em', borderBottom: '1px solid var(--border)' },
   '.cm-slate-h2': { fontSize: '1.55em', borderBottom: '1px solid var(--border)' },
@@ -1014,13 +1033,13 @@ const livePreviewTheme = EditorView.theme({
   },
   '.cm-slate-block-source': { fontFamily: 'var(--font-editor)', fontSize: '14px', lineHeight: '1.65' },
   '.cm-slate-block': { padding: '.4em 0', cursor: 'default', whiteSpace: 'normal' },
-  '.cm-slate-block.cm-slate-table': { cursor: 'text', fontSize: '16px', lineHeight: '1.7' },
+  '.cm-slate-block.cm-slate-table': { cursor: 'text', fontSize: 'var(--text-size, 16px)', lineHeight: 'var(--line-height, 1.7)' },
   '.cm-slate-block.cm-slate-table table': { margin: '.4em 0' },
   '.cm-slate-block .live-media-figure': { margin: '0' },
   '.cm-slate-block-active .media-source-toggle': { opacity: '1' },
   '.cm-slate-block-active .media-source-toggle::before': { content: '"✓"' },
   // Obsidian Markdown (0.33.0); the drawn parts (callouts, maths, tags, footnotes) are in slate.css.
-  '.cm-slate-block.cm-slate-callout': { cursor: 'text', fontSize: '16px', lineHeight: '1.7' },
+  '.cm-slate-block.cm-slate-callout': { cursor: 'text', fontSize: 'var(--text-size, 16px)', lineHeight: 'var(--line-height, 1.7)' },
   '.cm-slate-block.cm-slate-maths': { cursor: 'text' },
   '.cm-slate-maths-source, .cm-slate-maths-lines': { fontFamily: 'var(--font-editor)', fontSize: '.9em' },
   '.cm-slate-comment-line': { color: 'var(--text-muted)' },

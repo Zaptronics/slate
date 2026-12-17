@@ -1,7 +1,7 @@
 // Phone toolbar and host theme variables (0.40.0, Collumii small bugs + Obsidian release I).
 // On a phone-sized window only the formatting buttons scroll: Edit and Source stay at the right,
 // as icons, and never cover a formatting button. A host may set --font-body, --font-heading,
-// --text-size and --reading-width on the editor host. Run: npm run build, then
+// --text-size, --reading-width, --line-height and --paragraph-spacing on the editor host (Preview and Edit). Run: npm run build, then
 // node test/toolbar-theme-check.mjs.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -42,10 +42,10 @@ try {
   await page.evaluate(async () => {
     window.editor = await window.SlateMarkdownEditor.mount(document.getElementById('host'), {
       persist: false, persistSettings: false, workspaceMode: 'edit', showReadyToast: false,
-      markdown: '# Heading\n\nSome reading text that runs on for a while so the line is long enough to wrap in a wide window.\n',
+      markdown: '# Heading\n\nSome reading text that runs on for a while so the line is long enough to wrap in a wide window.\n\nA second paragraph.\n',
     });
   });
-  assert.equal(await page.evaluate(() => window.editor.version), '0.40.0');
+  assert.equal(await page.evaluate(() => window.editor.version), '0.40.1');
 
   // The switch stays in view at the right while the formatting buttons scroll under nothing.
   const before = await page.evaluate(() => {
@@ -97,8 +97,33 @@ try {
   assert.equal(themed.size, '20px');
   assert.match(themed.heading, /Courier New/);
   assert.ok(themed.textWidth <= 601 && themed.textWidth >= 560, `reading width: ${JSON.stringify(themed)}`);
+  // The same in Edit (0.40.1: the live editor kept Slate's own), with line and paragraph spacing.
+  await page.evaluate(() => window.editor.setWorkspaceMode('edit'));
+  await page.waitForTimeout(300);
+  const edited = await page.evaluate(() => {
+    const host = document.querySelector('.slate-editor-host');
+    host.style.setProperty('--line-height', '2');
+    host.style.setProperty('--paragraph-spacing', '2');
+    const lines = [...document.querySelectorAll('.cm-slate-live .cm-line')];
+    const text = lines.find(l => l.textContent.trim() && !l.classList.contains('cm-slate-heading'));
+    const heading = lines.find(l => l.classList.contains('cm-slate-heading'));
+    const gap = lines.find(l => l.classList.contains('cm-slate-gap'));
+    const content = document.querySelector('.cm-slate-live .cm-content');
+    const cs = getComputedStyle(text);
+    return { body: cs.fontFamily, size: cs.fontSize, lh: cs.lineHeight, heading: heading && getComputedStyle(heading).fontFamily, gap: gap && gap.getBoundingClientRect().height, textWidth: content.clientWidth - parseFloat(getComputedStyle(content).paddingLeft) - parseFloat(getComputedStyle(content).paddingRight) };
+  });
+  assert.match(edited.body, /Georgia/, JSON.stringify(edited));
+  assert.equal(edited.size, '20px');
+  assert.equal(edited.lh, '40px');
+  assert.match(edited.heading, /Courier New/);
+  assert.ok(edited.gap > 50 && edited.gap < 65, `paragraph gap: ${JSON.stringify(edited)}`);
+  assert.ok(edited.textWidth <= 601 && edited.textWidth >= 560, `edit width: ${JSON.stringify(edited)}`);
+  await page.evaluate(() => window.editor.setWorkspaceMode('preview'));
+  const spaced = await page.evaluate(() => getComputedStyle(document.querySelector('#previewPane p')).marginTop);
+  assert.equal(spaced, '22.6px', 'paragraph spacing 2 adds .85em to the gap');
   const unthemed = await page.evaluate(() => {
     const host = document.querySelector('.slate-editor-host');
+    for (const name of ['--line-height', '--paragraph-spacing']) host.style.removeProperty(name);
     for (const name of ['--font-body', '--font-heading', '--text-size', '--reading-width']) host.style.removeProperty(name);
     const p = document.querySelector('#previewPane p');
     return { size: getComputedStyle(p).fontSize, textWidth: p.getBoundingClientRect().width };
