@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { BASE_ROWS, baseCondition, baseField, baseQuery, parseYaml, readBase, runView, stringifyBase, summarise, EMPTY_CANVAS } from '../src/bases.js';
+import { BASE_ROWS, baseCondition, baseField, baseQuery, parseYaml, readBase, runView, cellOf, stringifyBase, summarise, EMPTY_CANVAS } from '../src/bases.js';
 import { displayValue, evaluate, parseDate, rowScope } from '../src/base-expr.js';
 import { boardColumns, movedValue } from '../src/base-kanban-model.js';
 
@@ -130,6 +130,32 @@ views:
 `);
 assert.deepEqual(runView(either, either.views[0], rows).groups[0].rows.map(s => s.file.basename), ['Done', 'Emma']);
 assert.equal(runView(either, either.views[0], rows, { search: 'aus' }).shown, 1, 'the search box keeps matching rows');
+// Relationships (0.42.0): file("Name"), link.asFile(), file.backlinks; a missing link is empty; a
+// cycle (Acme <-> Fix pump) stays finite.
+const crm = [
+  { file: 'Work/Acme.md', values: { region: 'North', partner: '[[Fix pump]]' } },
+  { file: 'Work/Bolt Ltd.md', values: { region: 'South' } },
+  { file: 'Work/Fix pump.md', values: { client: '[[Acme]]', hours: '3' } },
+  { file: 'Work/Gate.md', values: { client: '[[Acme|Acme Ltd]]', hours: '2' } },
+  { file: 'Work/Fence.md', values: { client: '[[Bolt Ltd]]', hours: '5' } },
+  { file: 'Work/Roof.md', values: { client: '[[Nobody]]', hours: '1' } },
+];
+const related = readBase(`formulas:
+  region: client.asFile().properties.region
+  same: file(client).properties.region
+  booked: file.backlinks.map(value.properties.hours).sum()
+  loop: partner.asFile().properties.client.asFile().properties.partner.asFile().basename
+views:
+  - type: table
+`);
+worked = runView(related, related.views[0], crm);
+const cellsOf = id => Object.fromEntries(worked.groups[0].rows.map(s => [s.file.basename, displayValue(cellOf(id, s, worked.context).value ?? '')]));
+assert.deepEqual(cellsOf('formula.region'), { Acme: '', 'Bolt Ltd': '', Fence: 'South', 'Fix pump': 'North', Gate: 'North', Roof: '' }, 'a link reaches its note; a missing link is empty');
+assert.deepEqual(cellsOf('formula.same'), cellsOf('formula.region'), 'file(link) is the same note');
+assert.deepEqual(cellsOf('formula.booked'), { Acme: '5', 'Bolt Ltd': '5', Fence: '0', 'Fix pump': '0', Gate: '0', Roof: '0' }, 'backlinks roll up the hours booked against a client');
+assert.equal(cellsOf('formula.loop').Acme, 'Fix pump', 'a cycle of links stays finite');
+assert.equal(displayValue(evaluate('file("Work/Gate").basename', worked.groups[0].rows[0], worked.context)), 'Gate', 'by path too');
+assert.equal(evaluate('file("Nobody")', worked.groups[0].rows[0], worked.context), null);
 assert.equal(summarise('Unique', ['a', 'b', 'a', null]), 2);
 assert.equal(summarise('Empty', ['a', '', null]), 2);
 assert.equal(displayValue(summarise('Earliest', [parseDate('2026-01-02'), parseDate('2025-05-05')])), '2025-05-05');

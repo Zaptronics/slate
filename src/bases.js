@@ -4,7 +4,7 @@
 // properties, grouping and summaries (base-expr.js does the expressions). base-view.js draws the
 // views. Imports only base-expr.js, so tests can load it on their own.
 
-import { BaseDate, compareValues, displayValue, evaluate, passes, rowScope, truthy } from './base-expr.js';
+import { BaseDate, compareValues, displayValue, evaluate, fileIndex, passes, rowScope, truthy } from './base-expr.js';
 
 /**
  * A small YAML reader for what Obsidian writes in a base: nested maps and lists by indentation,
@@ -530,6 +530,8 @@ export function summarise(name, values, base) {
 export function runView(base, view, rows, { types = {}, search = '', self = null, truncated = false } = {}) {
   const context = { formulas: base.formulas, summaries: base.summaries, this: self };
   const scopes = rows.filter(r => r && r.file && /\.md$/i.test(r.file)).map(r => rowScope(r, types));
+  // Links between the notes (0.42.0): file("Name"), link.asFile(), file.backlinks.
+  context.files = fileIndex(scopes);
   let kept = scopes.filter(s => passes(base.filters, s, context) && passes(view.filters, s, context));
   const columns = viewColumns(view, kept);
   const text = String(search || '').trim().toLowerCase();

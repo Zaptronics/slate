@@ -385,6 +385,63 @@ export function rowScope(row, types = {}) {
   return { note, file, formulas: {}, formulaCache: new Map(), row };
 }
 
+// ---- Relationships (0.42.0) ------------------------------------------------------------------------
+
+/** The note name or path a link or text points at: "[[Jobs/Fix pump#Parts|the pump]]" -> "Jobs/Fix pump". */
+export function linkTarget(text) {
+  const t = String(text ?? '').trim();
+  const m = t.match(/^\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]$/);
+  return (m ? m[1] : t).trim().replace(/\.md$/i, '').replace(/^\/+/, '');
+}
+
+/**
+ * The rows a base loaded, found by name or path, and the notes linking to each (built once, when
+ * first asked). Only these rows are known: a link to a note outside the base's source finds nothing.
+ */
+export function fileIndex(scopes) {
+  const byName = new Map();
+  const byPath = new Map();
+  for (const s of scopes) {
+    byPath.set(s.file.path.replace(/^\/+/, '').replace(/\.md$/i, '').toLowerCase(), s.file);
+    const name = s.file.basename.toLowerCase();
+    if (!byName.has(name)) byName.set(name, s.file);
+  }
+  const find = target => {
+    const t = linkTarget(target).toLowerCase();
+    if (!t) return null;
+    return byName.get(t) || byPath.get(t) || null;
+  };
+  let back = null;
+  const backlinks = file => {
+    if (!back) {
+      back = new Map();
+      for (const s of scopes) {
+        const links = [];
+        const texts = [...Object.values(s.row?.values || {}), ...Object.values(s.row?.lists || {}).flat()];
+        for (const text of texts) {
+          for (const m of String(text ?? '').matchAll(/\[\[([^\]|#]+)[^\]]*\]\]/g)) {
+            links.push(`[[${m[1].trim()}]]`);
+            const to = find(m[1]);
+            if (!to || to === s.file) continue;
+            if (!back.has(to)) back.set(to, []);
+            if (!back.get(to).includes(s.file)) back.get(to).push(s.file);
+          }
+        }
+        s.file.links = [...new Set(links)];
+      }
+    }
+    return back.get(file) || [];
+  };
+  return { find, backlinks };
+}
+
+function fileFor(value, env) {
+  if (value && value.kind === 'file') return value;
+  const v = Array.isArray(value) ? value[0] : value;
+  if (v === null || v === undefined || v === '') return null;
+  return env.base.files ? env.base.files.find(displayValue(v)) : null;
+}
+
 // ---- Evaluating ---------------------------------------------------------------------------------
 
 /**
@@ -467,6 +524,9 @@ function member(target, name, targetNode, env) {
   if (typeof target === 'string') return name === 'length' ? target.length : null;
   if (typeof target === 'object') {
     if (target.kind === 'file' && name === 'file') return target;
+    // The notes whose properties link to this one (0.42.0), among the rows the base loaded.
+    if (target.kind === 'file' && name === 'backlinks') return env.base.files ? env.base.files.backlinks(target) : [];
+    if (target.kind === 'file' && name === 'links' && env.base.files) env.base.files.backlinks(target);
     return Object.hasOwn(target, name) ? target[name] : null;
   }
   return null;
@@ -621,10 +681,8 @@ function callFunction(node, env) {
       if (name === 'link' && label !== undefined && label !== null) return `[[${displayValue(v)}|${displayValue(label)}]]`;
       return displayValue(v);
     }
-    case 'file': {
-      const v = values()[0];
-      return v && v.kind === 'file' ? v : null;
-    }
+    // A note by name, path or [[link]] among the rows the base loaded (0.42.0), or null.
+    case 'file': return fileFor(values()[0], env);
     default: throw new Error(`${name}() is not a function a base knows.`);
   }
 }
@@ -642,6 +700,8 @@ function callMethod(node, env) {
     case 'isTruthy': return truthy(target);
     case 'isType': return typeName(target) === String(args[0] ?? '').toLowerCase();
     case 'toString': return displayValue(target);
+    // A link's note (0.42.0, Obsidian's link.asFile()): note.client.asFile().properties.region.
+    case 'asFile': return fileFor(target, env);
     default: break;
   }
   if (target && target.kind === 'file') return fileMethod(target, name, args);
