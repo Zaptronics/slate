@@ -2,7 +2,7 @@
 
 ## 0.41.0 - Whole Obsidian bases, and Kanban boards (2026-12-17)
 
-Collumii Obsidian releases J and K (Dave's roadmap phases 1 and 2, thread "Build Obsidian releases J and K"). Tier: Core. Vendored by Slate Viewer 0.100.0 and Collumii (Company 0.96.134) with Metatrash 0.144.0.
+Collumii Obsidian releases J and K (Dave's roadmap phases 1 and 2, thread "Build Obsidian releases J and K"). Tier: Core. Vendored by Slate Viewer 0.100.0 and Collumii (Company 0.96.133) with Metatrash 0.144.0.
 
 - **Bases worked out in full** (`src/bases.js`, new `src/base-expr.js`): a base no longer turns into grid cards that leave out what they can't say. Slate asks the card host for the notes once (`lists: true`, up to 2,000; `times: true` when a base uses `file.mtime` or `file.ctime`) and works out the base itself: `and`/`or`/`not` filters at any depth, formulas, sorting by several properties, grouping, `limit`, summaries (Obsidian's fourteen plus a base's own `summaries:`), display names. Obsidian's expression language: operators, `if()`, dates and durations, text, list, number, date and `file` functions and methods, `filter`/`map`/`reduce` with `value`, `index` and `acc`. Nothing runs as JavaScript; a cell that can't be worked out shows ⚠ and why. An older host that refuses `lists` is asked again without (500 rows, lists read from "a, b").
 - **Views as tabs** (new `src/base-view.js`): table, cards (with a picture property through the new card host `pictureUrl`), list, and Kanban; other types draw as a table. `registerBaseView(type, { label, draw })` adds a view type.

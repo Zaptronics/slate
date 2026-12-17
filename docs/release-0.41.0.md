@@ -1,7 +1,7 @@
 # Slate 0.41.0: whole Obsidian bases, and Kanban boards
 
 Prepared 2026-12-17 by Claude (thread "Build Obsidian releases J and K"). On top of Slate 0.40.1.
-Vendored by Slate Viewer 0.100.0 and Collumii (Company 0.96.134, slateFiles), with Metatrash 0.144.0.
+Vendored by Slate Viewer 0.100.0 and Collumii (Company 0.96.133, slateFiles), with Metatrash 0.144.0.
 
 **What changed**: bases (```` ```base ```` blocks, `.base` files, `![[x.base]]`) are worked out in Slate in full
 (filters, formulas, sorting, grouping, summaries) and drawn as tabs of table, cards, list and Kanban views, with a
