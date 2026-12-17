@@ -130,7 +130,8 @@ try {
   assert.equal(x.parseWikiTarget('Note\\|alias').name, 'Note', 'a table writes the pipe as \\|');
   assert.equal(x.parseWikiTarget('Note\\|alias').display, 'alias');
   for (const [inner, kind] of [['a.png', 'image'], ['a.JPG', 'image'], ['a.svg', 'image'], ['a.mp4', 'video'], ['a.mp3', 'audio'],
-    ['a.pdf', 'pdf'], ['Note', 'note'], ['Note.md', 'note'], ['data.xlsx', 'file'], ['Version 2.0', 'note'], ['a.zip', 'file']]) {
+    ['a.pdf', 'pdf'], ['Note', 'note'], ['Note.md', 'note'], ['data.xlsx', 'file'], ['Version 2.0', 'note'], ['a.zip', 'file'],
+    ['Sketch.excalidraw', 'drawing'], ['Sketch.excalidraw.md', 'drawing'], ['Plan.Excalidraw', 'drawing']]) {
     assert.equal(x.parseEmbed(inner).kind, kind, inner);
   }
   assert.deepEqual([x.parseEmbed('a.png|300').width, x.parseEmbed('a.png|300').height], [300, 0]);

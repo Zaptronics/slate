@@ -3558,7 +3558,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
    * A base: wikiHost.read(name) gives its text, drawn as its cards.
    */
   function hydrateBoardEmbeds(root) {
-    for (const element of root?.querySelectorAll?.('.slate-canvas-embed:not([data-embed-started]), .slate-base-embed:not([data-embed-started])') ?? []) {
+    for (const element of root?.querySelectorAll?.('.slate-canvas-embed:not([data-embed-started]), .slate-base-embed:not([data-embed-started]), .slate-drawing-embed:not([data-embed-started])') ?? []) {
       element.dataset.embedStarted = 'true';
       void drawBoardEmbed(element);
     }
@@ -3571,10 +3571,12 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     const host = state.wikiHost;
     if (!content) return;
     const say = text => { content.innerHTML = `<p class="slate-note-embed-note">${escapeHtml(text)}</p>`; };
-    if (kind === 'canvas') {
-      if (typeof host?.canvas !== 'function') { element.classList.add('is-link-only'); return; }
+    if (kind === 'canvas' || kind === 'drawing') {
+      // A drawing (0.42.0): wikiHost.drawing, the same way as a board.
+      const draw = kind === 'canvas' ? host?.canvas : host?.drawing;
+      if (typeof draw !== 'function') { element.classList.add('is-link-only'); return; }
       try {
-        const stop = await host.canvas(content, name, { editable: !state.readOnly && !state.changes && !state.fill });
+        const stop = await draw.call(host, content, name, { editable: !state.readOnly && !state.changes && !state.fill });
         if (typeof stop === 'function') watchRemoval(element, stop);
       } catch (error) {
         say(error?.message || `Can't show ${name}.`);
@@ -3877,11 +3879,11 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       const media = `<${embed.kind} class="slate-wiki-${embed.kind}" data-wiki-src="${name}" data-wiki-kind="${embed.kind}" controls preload="metadata" aria-label="${label}"${embed.kind === 'video' ? size : ''}></${embed.kind}>`;
       return `<div class="slate-wiki-embed" data-embed-kind="${embed.kind}">${media}</div>`;
     }
-    if (embed.kind === 'canvas' || embed.kind === 'base') {
+    if (embed.kind === 'canvas' || embed.kind === 'base' || embed.kind === 'drawing') {
       // A board or a base (0.39.0): the host draws a board (wikiHost.canvas); a base is read
       // (wikiHost.read) and drawn as its cards. Without the host, a link to the file.
       // |300 sets a board's height (300x200: the height is 200).
-      const boardHeight = embed.kind === 'canvas' ? Math.min(embed.height || embed.width || 0, 2000) : 0;
+      const boardHeight = embed.kind !== 'base' ? Math.min(embed.height || embed.width || 0, 2000) : 0;
       return `<div class="slate-wiki-embed slate-${embed.kind}-embed" data-embed-kind="${embed.kind}" data-note-name="${name}">`
         + `<div class="slate-${embed.kind}-embed-title">${wikiLinkHtml(embed, escapeHtml(embed.caption || embed.name))}</div>`
         + `<div class="slate-${embed.kind}-embed-content"${boardHeight ? ` style="height:${boardHeight}px"` : ''}></div></div>`;

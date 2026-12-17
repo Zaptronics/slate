@@ -230,6 +230,11 @@ try {
         element.innerHTML = '<div class="test-board">board</div>';
         return () => { window.boards.stopped += 1; };
       },
+      async drawing(element, name, options) {
+        window.boards.drawn.push({ name, editable: options.editable, drawing: true });
+        element.innerHTML = '<div class="test-drawing">drawing</div>';
+        return () => { window.boards.stopped += 1; };
+      },
     });
   }, books);
   const show = async markdown => {
@@ -290,22 +295,26 @@ try {
   assert.deepEqual(await page.evaluate(() => window.created.at(-1)), { folder: '/Jobs/', name: 'Fix roof', properties: { status: 'Doing' } }, '+ New in a column: named in place, with that column\'s value');
 
   // ![[Books.base]] is read through the wiki host and drawn; boards as before.
-  await show(['# Shelf', '', '![[Books.base]]', '', '![[Board.canvas|300]]', ''].join('\n'));
+  await show(['# Shelf', '', '![[Books.base]]', '', '![[Board.canvas|300]]', '', '![[Sketch.excalidraw|250]]', ''].join('\n'));
   const embeds = await page.evaluate(() => ({
     tabs: [...document.querySelectorAll('#previewPane .slate-base-embed .slate-base-tab[role=tab]')].map(t => t.textContent),
     rows: document.querySelectorAll('#previewPane .slate-base-embed tbody tr').length,
     board: document.querySelector('#previewPane .slate-canvas-embed .test-board')?.textContent,
     height: document.querySelector('#previewPane .slate-canvas-embed-content')?.style.height,
+    drawing: document.querySelector('#previewPane .slate-drawing-embed .test-drawing')?.textContent,
+    drawingHeight: document.querySelector('#previewPane .slate-drawing-embed-content')?.style.height,
     drawn: window.boards.drawn,
   }));
   assert.deepEqual(embeds.tabs, ['To read', 'By shelf'], '![[Books.base]] drawn with its views');
   assert.equal(embeds.rows, 1);
   assert.equal(embeds.board, 'board', '![[Board.canvas]] drawn by the host');
   assert.equal(embeds.height, '300px', 'a size after | sets the board height');
-  assert.deepEqual(embeds.drawn, [{ name: 'Board.canvas', editable: true }]);
+  assert.equal(embeds.drawing, 'drawing', '![[Sketch.excalidraw]] drawn by the host (0.42.0)');
+  assert.equal(embeds.drawingHeight, '250px', 'a size after | sets the drawing height');
+  assert.deepEqual(embeds.drawn, [{ name: 'Board.canvas', editable: true }, { name: 'Sketch.excalidraw', editable: true, drawing: true }]);
   await show('# Other\n');
   await page.waitForTimeout(200);
-  assert.equal(await page.evaluate(() => window.boards.stopped), 1, 'a board that leaves the page is taken away');
+  assert.equal(await page.evaluate(() => window.boards.stopped), 2, 'a board or drawing that leaves the page is taken away');
 
   // Edit draws the embed too (a widget), and the base block with its ✎.
   await page.evaluate(async jobs => {
@@ -332,7 +341,7 @@ try {
   assert.match(hosted.text || '', /^calendar of \d+$/, 'a host view draws as itself');
   assert.ok(hosted.types.includes('calendar'));
   assert.deepEqual(errors, [], 'no page errors');
-  console.log('Bases check passed: the model (filters, formulas, sorting, grouping, summaries, writing back), tabs, table edits, filters, the Kanban board, embeds.');
+  console.log('Bases check passed: the model (filters, formulas, sorting, grouping, summaries, writing back), tabs, table edits, filters, the Kanban board, embeds (bases, boards, drawings).');
 } finally {
   await browser?.close();
   rmSync(directory, { recursive: true, force: true });

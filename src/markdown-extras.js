@@ -506,13 +506,16 @@ const AUDIO_TYPES = new Set(['mp3', 'wav', 'ogg', 'oga', 'm4a', 'flac', 'aac', '
 
 /**
  * An embed's inside (![[ and ]] taken off): the link as parseWikiTarget reads it, the kind of file
- * its name ends with (image, video, audio, pdf, canvas, base, note or file), and a size (|300 or |300x200).
+ * its name ends with (image, video, audio, pdf, canvas, base, drawing, note or file), and a size (|300 or |300x200).
  */
 export function parseEmbed(inner) {
   const link = parseWikiTarget(inner);
   const extension = /\.([A-Za-z0-9]{1,8})$/.exec(link.name)?.[1]?.toLowerCase() || '';
   let kind = 'note';
-  if (IMAGE_TYPES.has(extension)) kind = 'image';
+  // Excalidraw drawings (0.42.0): Excalidraw's .excalidraw and Obsidian's .excalidraw.md (a link
+  // may leave the .md off, as Obsidian writes it), drawn in the note by the host.
+  if (/\.excalidraw(\.md)?$/i.test(link.name)) kind = 'drawing';
+  else if (IMAGE_TYPES.has(extension)) kind = 'image';
   else if (VIDEO_TYPES.has(extension)) kind = 'video';
   else if (AUDIO_TYPES.has(extension)) kind = 'audio';
   else if (extension === 'pdf') kind = 'pdf';

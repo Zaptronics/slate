@@ -1995,8 +1995,10 @@
 }
 /* ![[Board.canvas]] and ![[Books.base]] in a note (0.39.0): the host draws the board in the box. */
 .slate-editor-host .slate-canvas-embed,
+.slate-editor-host .slate-drawing-embed,
 .slate-editor-host .slate-base-embed{ margin: .6em 0; }
-.slate-editor-host :is(.slate-canvas-embed-title, .slate-base-embed-title){ font-size: .85em; margin-bottom: 4px; }
-.slate-editor-host .slate-canvas-embed-content{ position: relative; height: 420px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; resize: vertical; }
+.slate-editor-host :is(.slate-canvas-embed-title, .slate-base-embed-title, .slate-drawing-embed-title){ font-size: .85em; margin-bottom: 4px; }
+.slate-editor-host :is(.slate-canvas-embed-content, .slate-drawing-embed-content){ position: relative; height: 420px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; resize: vertical; }
 .slate-editor-host .slate-canvas-embed.is-link-only .slate-canvas-embed-content,
+.slate-editor-host .slate-drawing-embed.is-link-only .slate-drawing-embed-content,
 .slate-editor-host .slate-base-embed.is-link-only .slate-base-embed-content{ display: none; }

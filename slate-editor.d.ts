@@ -103,7 +103,7 @@ export interface SlateStats {
 }
 
 /** What an embed's name ends with (0.33.0): a picture, video, sound, PDF, other file, or a note. */
-export type SlateEmbedKind = "image" | "video" | "audio" | "pdf" | "canvas" | "base" | "file" | "note";
+export type SlateEmbedKind = "image" | "video" | "audio" | "pdf" | "canvas" | "base" | "drawing" | "file" | "note";
 
 /**
  * The host's side of ![[embeds]] (0.33.0). Both are optional and may answer with a promise.
@@ -122,6 +122,12 @@ export interface SlateWikiHost {
    * A ![[Books.base]] embed is read with read(name) and drawn as the base's views.
    */
   canvas?(element: HTMLElement, name: string, options: { editable: boolean }): (() => void) | void | Promise<(() => void) | void>;
+  /**
+   * Draws ![[Sketch.excalidraw]] or ![[Sketch.excalidraw.md]] (0.42.0), an Excalidraw drawing, the same
+   * way as canvas: into `element`, sized like a board; returns a function to take it away. Without
+   * drawing, the embed is a link.
+   */
+  drawing?(element: HTMLElement, name: string, options: { editable: boolean }): (() => void) | void | Promise<(() => void) | void>;
   /**
    * Suggestions while [[ or ![[ is typed in Source or Edit mode (0.34.0): what to offer for `query`
    * (the text after [[ so far, maybe empty), best first. Slate adds a last row that writes the

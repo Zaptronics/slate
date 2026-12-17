@@ -89,8 +89,8 @@ export async function languageForFile(url, fileName) {
   if (!fileName) return null;
   const list = await loadCatalogue(url);
   // A canvas (JSON Canvas, 0.39.0) is JSON.
-  // An Obsidian base (.base) is YAML.
-  return support(list.forFile(/\.canvas$/i.test(fileName) ? `${fileName}.json` : /\.base$/i.test(fileName) ? `${fileName}.yaml` : fileName));
+  // An Obsidian base (.base) is YAML. An Excalidraw drawing (.excalidraw, 0.42.0) is JSON.
+  return support(list.forFile(/\.(canvas|excalidraw)$/i.test(fileName) ? `${fileName}.json` : /\.base$/i.test(fileName) ? `${fileName}.yaml` : fileName));
 }
 
 /** The language a fence's info string names, as languageForFile, or null. */
