@@ -418,6 +418,8 @@ class BlockWidget extends WidgetType {
         else reveal(Number(toggle.dataset.lineOffset ?? 0));
         return;
       }
+      // A base (0.41.0) takes its own clicks: tabs, cells, links, cards that drag.
+      if (this.block.type === 'card' && event.target.closest('.slate-base')) return;
       // Cards side by side (0.31.0): clicking one opens the text at that card.
       if (this.block.type === 'cards' && !this.active) {
         const cell = event.target.closest('[data-line-offset]');

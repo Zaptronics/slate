@@ -8,7 +8,8 @@ import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, gr
 import { propertyRows, readProperties, setProperties, templateProperties, typedValue, inferPropertyType, PROPERTY_TYPES, hasTemplateBlock, setTemplateProperties, readingProperties } from './properties.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
 import { slideAt, splitSlides } from './slides.js';
-import { baseCards } from './bases.js';
+import { drawBase as drawBaseView, refreshBase } from './base-view.js';
+import './base-kanban.js';
 import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText, splitFrontMatter } from './forms.js';
 import {
   CALLOUT_KINDS, INLINE_FORMATS, blockIdOf, commentAt, commentBlockEnd, footnoteDefinition, footnoteDefinitionEnd, footnoteKey,
@@ -23,7 +24,7 @@ import {
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.40.1';
+  const APP_VERSION = '0.41.0';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -789,6 +790,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     });
     element.replaceChildren(blocks);
     element.querySelectorAll('.live-block').forEach(block => block.removeAttribute('contenteditable'));
+    // A host showing a .base file (0.41.0) keeps changes to its views with saveBase(text).
+    if (typeof options.saveBase === 'function') element.querySelectorAll('.slate-base').forEach(base => { base.slateSaveBase = options.saveBase; });
     showFrontMatterTitle(element, text, options);
     if (options.footnotes !== false) {
       const notes = footnotesSection(footnotes);
@@ -2495,9 +2498,9 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       const toggle = document.createElement('button');
       toggle.type = 'button';
       toggle.className = 'media-source-toggle card-source-toggle';
-      toggle.title = 'Edit the card';
+      toggle.title = element.querySelector('.slate-base') ? 'Edit the base' : 'Edit the card';
       toggle.setAttribute('aria-label', toggle.title);
-      element.querySelector('.slate-card')?.prepend(toggle);
+      element.querySelector('.slate-base, .slate-card')?.prepend(toggle);
       hydrateCards(element);
     } else if (block.type === 'cards') {
       element.classList.add('cm-slate-cards');
@@ -2598,21 +2601,94 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
   }
 
   /**
-   * An Obsidian base (a ```base block, a .base file, or ![[x.base]]) as grid cards, one per view,
-   * with a line naming what only Obsidian shows. The base's text is never changed here.
+   * An Obsidian base (a ```base block, a .base file, or ![[x.base]]): its views drawn by base-view.js
+   * (0.41.0) once the card host answers. The base's text is kept on the element; a change to a view
+   * is written back into the note's block (or the .base file, through the host).
    */
   function baseHtml(code, options = {}) {
     const text = Array.isArray(code) ? code.join('\n') : String(code ?? '');
-    const result = baseCards(text, { root: baseRoot(), title: options.title || '' });
-    if (result.error) {
-      return `<div class="slate-base has-error"><div class="slate-card has-error" data-size="full"><div class="slate-card-error">${escapeHtml(result.error)}</div></div></div>`;
+    return `<div class="slate-base" role="group" aria-label="Base" data-base-text="${escapeAttribute(text)}"${options.title ? ` data-base-title="${escapeAttribute(options.title)}"` : ''}${options.file ? ` data-base-file="${escapeAttribute(options.file)}"` : ''}><div class="slate-base-view"><div class="slate-card-pending">…</div></div></div>`;
+  }
+
+  /** Draws the bases under `root` that haven't started. */
+  function hydrateBases(root) {
+    for (const element of root?.querySelectorAll?.('.slate-base:not([data-base-started])') ?? []) {
+      element.dataset.baseStarted = 'true';
+      void loadBase(element);
     }
-    const cards = result.cards.map(card => cardHtml(card.lines)).join('');
-    const note = result.skipped.length
-      ? `<p class="slate-base-note">Shown in Obsidian only: ${escapeHtml(result.skipped.join(', '))}. They stay in the base as they are.</p>`
-      : '';
-    // Kept with the cards so a later baseRoot (the host found the vault) draws them again (refreshCards).
-    return `<div class="slate-base" role="group" aria-label="Obsidian base" data-base-text="${escapeAttribute(text)}" data-base-root="${escapeAttribute(baseRoot())}"${options.title ? ` data-base-title="${escapeAttribute(options.title)}"` : ''}>${cards}${note}</div>`;
+  }
+
+  async function loadBase(element) {
+    const inner = element.querySelector(':scope > .slate-base-view') || element.appendChild(Object.assign(document.createElement('div'), { className: 'slate-base-view' }));
+    element.dataset.baseRoot = baseRoot();
+    await drawBaseView(inner, {
+      text: element.dataset.baseText || '',
+      title: element.dataset.baseTitle || '',
+      host: state.cardHost,
+      root: baseRoot(),
+      save: baseSaver(element),
+      openFile: openCardFile,
+      toast: showToast,
+      typedValue,
+    });
+  }
+
+  /**
+   * How a change to a base's views is kept: a .base file through the host that showed it (renderInto's
+   * saveBase, or the wiki host's writeBase for ![[x.base]]); a ```base block by changing the block in
+   * the open note, when it can be changed. null when it can't be kept here.
+   */
+  function baseSaver(element) {
+    if (typeof element.slateSaveBase === 'function') return element.slateSaveBase;
+    const file = element.dataset.baseFile;
+    if (file) {
+      const write = state.wikiHost?.writeBase;
+      return typeof write === 'function' ? text => write.call(state.wikiHost, file, text) : null;
+    }
+    if (state.readOnly || state.changes || state.fill || !el.markdownEditor?.replaceRangesAsInput) return null;
+    return async next => {
+      // Only a base in the open note itself (not one embedded from another note, or on a slide).
+      if (!mountHost?.contains(element) || element.closest('.slate-note-embed, .slate-slides') || state.readOnly) throw new Error('This base can’t be changed here.');
+      const body = next.replace(/\n$/, '') + '\n';
+      const block = element.closest('.live-block');
+      if (state.editorMode !== 'edit' && block && el.previewPane.contains(block)) {
+        // Preview: the note is its blocks' sources; this block's base changes, then the note is kept.
+        const source = block.dataset.source || '';
+        const range = baseBlockRange(source, element.dataset.baseText || '');
+        if (!range) throw new Error('The base changed in the note meanwhile; open it again to change its views.');
+        block.dataset.source = source.slice(0, range.from) + body + source.slice(range.to);
+        element.dataset.baseText = next;
+        persistRenderedDocument();
+        return;
+      }
+      const range = baseBlockRange(el.markdownEditor.value, element.dataset.baseText || '');
+      if (!range) throw new Error('The base changed in the note meanwhile; open it again to change its views.');
+      if (!el.markdownEditor.replaceRangesAsInput([[range.from, range.to, body]])) throw new Error('The note can’t be changed now.');
+      element.dataset.baseText = next;
+    };
+  }
+
+  /** Where the ```base block holding `text` sits in `doc`: { from, to } of its lines between the fences. */
+  function baseBlockRange(doc, text) {
+    const lines = doc.split('\n');
+    const want = String(text).replace(/\s+$/, '');
+    let offset = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const fence = openFence(lines[i]);
+      if (fence && baseLanguage(fence.info)) {
+        const last = fenceEnd(lines, i, fence);
+        if (last < 0) break;
+        const from = offset + lines[i].length + 1;
+        const body = lines.slice(i + 1, last);
+        const to = from + body.reduce((n, l) => n + l.length + 1, 0);
+        if (body.join('\n').replace(/\s+$/, '') === want) return { from, to };
+        for (let j = i; j < last; j++) offset += lines[j].length + 1;
+        i = last - 1;
+        continue;
+      }
+      offset += lines[i].length + 1;
+    }
+    return null;
   }
 
   function cardHtml(code) {
@@ -2651,11 +2727,13 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       }
     }
     for (const element of mountHost.querySelectorAll('.slate-card[data-card-started]')) delete element.dataset.cardStarted;
+    for (const element of mountHost.querySelectorAll('.slate-base[data-base-started]')) delete element.dataset.baseStarted;
     hydrateCards(mountHost);
   }
 
   /** Draws the cards under `root` that haven't started, and keeps them fresh while they show. */
   function hydrateCards(root = el.previewPane) {
+    hydrateBases(root);
     const elements = [...(root?.querySelectorAll('.slate-card:not(.has-error):not([data-card-started])') ?? [])];
     for (const element of elements) {
       element.dataset.cardStarted = 'true';
@@ -2673,6 +2751,12 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     if (!mountHost) return;
     redrawMovedBases(mountHost);
     const now = Date.now();
+    // Bases ask again too, unless someone is busy in one (a cell, a panel, a drag).
+    for (const base of mountHost.querySelectorAll('.slate-base[data-base-started]')) {
+      if (base.contains(document.activeElement) || base.querySelector('.is-chosen, .sortable-drag')) continue;
+      const inner = base.querySelector(':scope > .slate-base-view');
+      if (inner) void refreshBase(inner);
+    }
     for (const element of mountHost.querySelectorAll('.slate-card[data-card-started]')) {
       if (options.ifOlderThan && now - Number(element.dataset.cardLoaded || 0) < options.ifOlderThan) continue;
       // A form someone is filling in keeps its answers: only whether it shows is checked again.
@@ -2681,17 +2765,12 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     }
   }
 
-  /** Bases drawn before the host knew where the vault starts (baseRoot) are drawn again from their text. */
+  /** Bases drawn before the host knew where the vault starts (baseRoot) are drawn again. */
   function redrawMovedBases(root) {
     const now = baseRoot();
-    for (const base of root.querySelectorAll('.slate-base[data-base-root]')) {
+    for (const base of root.querySelectorAll('.slate-base[data-base-started]')) {
       if (base.dataset.baseRoot === now) continue;
-      const fresh = document.createElement('div');
-      fresh.innerHTML = baseHtml(base.dataset.baseText || '', { title: base.dataset.baseTitle || '' });
-      const replacement = fresh.firstElementChild;
-      if (!replacement) continue;
-      base.replaceWith(replacement);
-      hydrateCards(replacement);
+      void loadBase(base);
     }
   }
 
@@ -3508,7 +3587,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       console.warn(error);
     }
     if (typeof text !== 'string') return say(`Can't show ${name}.`);
-    content.innerHTML = baseHtml(text, { title: name.replace(/^.*\//, '').replace(/\.base$/i, '') });
+    content.innerHTML = baseHtml(text, { title: name.replace(/^.*\//, '').replace(/\.base$/i, ''), file: name });
     hydrateCards(content);
   }
 

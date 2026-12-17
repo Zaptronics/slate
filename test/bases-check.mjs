@@ -1,7 +1,10 @@
-// Obsidian bases and boards in notes (0.39.0, Dave 2026-12-14). Checks src/bases.js on its own (the
-// YAML a base holds, its views as grid cards, what only Obsidian shows), then in Chromium: a ```base
-// block draws one grid card per view; ![[Books.base]] is read through the wiki host and drawn as
-// cards; ![[Board.canvas]] asks the wiki host to draw the board and to take it away again.
+// Obsidian bases and boards in notes (0.39.0, Dave 2026-12-14; whole bases and Kanban 0.41.0,
+// Obsidian releases J and K). Checks src/bases.js and src/base-expr.js on their own (the YAML a
+// base holds and writes, filters, formulas, sorting, grouping, summaries, the host query), then in
+// Chromium: a ```base block draws its views as tabs; a click on a column head sorts and writes the
+// sort into the note; a cell edit goes to the host; a Kanban card dragged to another column changes
+// the note's property; ![[Books.base]] is read through the wiki host; ![[Board.canvas]] asks the
+// wiki host to draw the board and to take it away again.
 // Run: npm ci, then node test/bases-check.mjs (Playwright's Chromium). No server is required.
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,7 +13,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
-import { baseCards, baseCondition, baseField, parseYaml, EMPTY_CANVAS } from '../src/bases.js';
+import { BASE_ROWS, baseCondition, baseField, baseQuery, parseYaml, readBase, runView, stringifyBase, summarise, EMPTY_CANVAS } from '../src/bases.js';
+import { displayValue, evaluate, parseDate, rowScope } from '../src/base-expr.js';
+import { boardColumns, movedValue } from '../src/base-kanban-model.js';
 
 const books = `filters:
   and:
@@ -54,7 +59,7 @@ assert.equal(y.views[0].limit, 20);
 assert.deepEqual(y.views[1].order, ['file.name', 'shelf']);
 assert.deepEqual(parseYaml('a: "x: y" # no\nb: [1, \'two\']\nc:\n- d\n- e\n'), { a: 'x: y', b: [1, 'two'], c: ['d', 'e'] });
 
-// Fields and filters.
+// Fields and filters (what the host can check itself).
 assert.equal(baseField('file.name'), 'name');
 assert.equal(baseField('note["due date"]'), null, 'a field with a space is not a card field');
 assert.equal(baseField('formula.x'), null);
@@ -65,17 +70,98 @@ assert.deepEqual(baseCondition('!done'), { where: '!done' });
 assert.deepEqual(baseCondition('file.ext == "md"'), {});
 assert.equal(baseCondition('file.mtime > now() - "1 week"'), null);
 
-// The views as cards.
-const got = baseCards(books, { root: '/Vault/' });
-assert.equal(got.cards.length, 2);
-assert.deepEqual(got.cards[0].lines, [
-  'title: To read', 'size: full', 'show: grid', 'source: /Vault/Reading/Books/**/*.md',
-  'columns: name, author, status', 'where: tags=book; status!=done', 'sort: -year', 'limit: 20', 'search: name', 'edit: yes',
-]);
-assert.ok(got.cards[1].lines.includes('where: tags=book; status!=done; shelf=A|B'), got.cards[1].lines.join('\n'));
-assert.deepEqual(got.skipped, ['formulas', 'the column formula.pages_left']);
-const bare = baseCards('', { title: 'Everything' });
-assert.deepEqual(bare.cards[0].lines.slice(0, 5), ['title: Everything', 'size: full', 'show: grid', 'source: /**/*.md', 'columns: name']);
+// The base model: views read and tidied.
+const base = readBase(books);
+assert.equal(base.views.length, 2);
+assert.deepEqual(base.views[0].order, ['file.name', 'note.author', 'note.status', 'formula.pages_left']);
+assert.deepEqual(base.views[0].sort, [{ property: 'note.year', direction: 'DESC' }]);
+assert.equal(base.views[1].drawAs, 'cards');
+assert.equal(readBase('views:\n  - type: map\n').views[0].drawAs, 'table', 'an unknown view type draws as a table');
+assert.equal(readBase('', { title: 'Everything' }).views[0].name, 'Everything');
+assert.ok(readBase('- a\n- b\n').error, 'a list is not a base');
+
+// What the host is asked: the folder, plain tests it can check, lists and up to 2000 rows.
+assert.deepEqual(baseQuery(base, base.views[0], '/Vault/'), { source: '/Vault/Reading/Books/**/*.md', lists: true, limit: BASE_ROWS, where: 'tags=book' });
+assert.deepEqual(baseQuery(readBase('filters: \'pages > 100\'\n'), readBase('').views[0], '/'), { source: '/**/*.md', lists: true, limit: BASE_ROWS, where: 'pages>100' });
+assert.equal(baseQuery(readBase('filters: \'file.mtime > now() - "1d"\'\n'), readBase('').views[0]).times, true, 'file.mtime asks for change times');
+
+// Rows worked out: and/or/not filters, formulas, sorting by two properties, grouping, summaries.
+const rows = [
+  { file: 'Vault/Reading/Books/Dune.md', values: { author: 'Herbert', status: 'reading', year: '1965', pages: '412', read: '100', shelf: 'A', tags: 'book, sf' }, lists: { tags: ['book', 'sf'] } },
+  { file: 'Vault/Reading/Books/Emma.md', values: { author: 'Austen', status: 'to read', year: '1815', pages: '474', read: '0', shelf: 'B', tags: 'book' } },
+  { file: 'Vault/Reading/Books/Done.md', values: { author: 'Ada', status: 'done', year: '2000', pages: '10', read: '10', shelf: 'A', tags: 'book' } },
+  { file: 'Vault/Reading/Books/Notes.md', values: { status: 'to read', year: '1999' } },
+  { file: 'Vault/Elsewhere/Book.md', values: { status: 'to read', tags: 'book', year: '1990' } },
+];
+let worked = runView(base, base.views[0], rows);
+assert.deepEqual(worked.groups[0].rows.map(s => s.file.basename), ['Dune', 'Emma'], 'kept to the folder and the tag, done left out, newest year first');
+assert.equal(displayValue(evaluate('formula.pages_left', worked.groups[0].rows[0], worked.context)), '312');
+const grouped = readBase(`filters: file.hasTag("book")
+formulas:
+  left: "pages - read"
+views:
+  - type: table
+    groupBy:
+      property: note.shelf
+      direction: DESC
+    sort:
+      - property: author
+        direction: ASC
+    summaries:
+      note.pages: Sum
+      formula.left: Average
+`);
+worked = runView(grouped, grouped.views[0], rows);
+assert.deepEqual(worked.groups.map(g => g.label), ['B', 'A', ''], 'groups by shelf, Z to A, empty last');
+assert.deepEqual(worked.groups[1].rows.map(s => s.file.basename), ['Done', 'Dune']);
+assert.equal(worked.summaries['note.pages'].value, 896);
+assert.equal(worked.groups[1].summaries['note.pages'].value, 422);
+assert.equal(Math.round(worked.summaries['formula.left'].value), 262);
+const either = readBase(`filters:
+  or:
+    - status == "done"
+    - and:
+        - year < 1900
+        - author.contains("Aus")
+  not:
+    - file.inFolder("Elsewhere")
+views:
+  - type: list
+`);
+assert.deepEqual(runView(either, either.views[0], rows).groups[0].rows.map(s => s.file.basename), ['Done', 'Emma']);
+assert.equal(runView(either, either.views[0], rows, { search: 'aus' }).shown, 1, 'the search box keeps matching rows');
+assert.equal(summarise('Unique', ['a', 'b', 'a', null]), 2);
+assert.equal(summarise('Empty', ['a', '', null]), 2);
+assert.equal(displayValue(summarise('Earliest', [parseDate('2026-01-02'), parseDate('2025-05-05')])), '2025-05-05');
+assert.equal(summarise('Checked', [true, false, true]), 2);
+assert.equal(summarise('total', [1, 2, 3], { summaries: { total: 'values.sum() * 2' } }), 12, 'a summary of the base\'s own');
+
+// Expressions on their own.
+const scope = rowScope({ file: 'Jobs/fix.md', values: { due: '2026-11-10', hours: '3', done: 'false', title: 'Fix pump' } });
+const ask = text => displayValue(evaluate(text, scope, { formulas: { twice: 'hours * 2' } }));
+assert.equal(ask('due + "1 week"'), '2026-11-17');
+assert.equal(ask('(date("2026-11-12") - due) / 86400000'), '2');
+assert.equal(ask('if(!done, "open", "done")'), 'open');
+assert.equal(ask('formula.twice + 1'), '7');
+assert.equal(ask('[1, 2, 3].filter(value > 1).map(value * 10).join("+")'), '20+30');
+assert.equal(ask('title.lower().replace("pump", "gate")'), 'fix gate');
+assert.equal(ask('due.format("ddd D MMM")'), 'Tue 10 Nov');
+assert.throws(() => evaluate('alert(1)', scope, {}), /not a function a base knows/);
+assert.throws(() => evaluate('hours ==', scope, {}), /missing/);
+
+// Writing a base back: Obsidian's shape, read again the same.
+const written = stringifyBase(base.yaml);
+assert.match(written, /^filters:\n  and:\n    - file\.inFolder\("Reading\/Books"\)\n/);
+assert.match(written, /    - status != "done"\n/);
+assert.match(stringifyBase({ filters: { and: ['!done', 'a: b', 'x #y'] } }), /- '!done'\n.*- 'a: b'\n.*- 'x #y'\n/s, 'quoted where YAML needs it');
+assert.deepEqual(parseYaml(written), base.yaml, 'what is written reads back the same');
+assert.deepEqual(parseYaml(stringifyBase({ views: [{ type: 'kanban', name: 'Board: jobs', columns: ['To do', 'true', '12'], groupBy: { property: 'note.status' } }] })), { views: [{ type: 'kanban', name: 'Board: jobs', columns: ['To do', 'true', '12'], groupBy: { property: 'note.status' } }] });
+
+// Kanban columns and moves.
+assert.deepEqual(boardColumns(['Done', 'To do'], ['To do', 'Doing'], ['Blocked', 'Done']), ['Done', 'To do', 'Doing', 'Blocked']);
+assert.equal(movedValue('To do', 'To do', 'Done'), 'Done');
+assert.deepEqual(movedValue(['a', 'b'], 'a', 'c'), ['b', 'c'], 'a list swaps the one value');
+assert.equal(movedValue('x', 'x', '\u0000none'), null);
 assert.deepEqual(JSON.parse(EMPTY_CANVAS), { nodes: [], edges: [] });
 
 // In the browser.
@@ -89,22 +175,53 @@ writeFileSync(html, `<!doctype html><meta charset="utf-8">
 <div id="host" style="height:900px"></div>
 <script src="${pathToFileURL(bundle).href}"></script>`);
 
+const jobs = `filters: file.inFolder("Jobs")
+formulas:
+  cost: hours * rate
+views:
+  - type: table
+    name: All jobs
+    order: [file.name, note.status, note.hours, formula.cost]
+    summaries:
+      note.hours: Sum
+  - type: kanban
+    name: Board
+    groupBy:
+      property: note.status
+    columns: [To do, Doing, Done]
+`;
+
 let browser;
 try {
   browser = await chromium.launch(process.env.SLATE_CHROMIUM ? { executablePath: process.env.SLATE_CHROMIUM } : {});
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(pathToFileURL(html).href);
   await page.evaluate(async books => {
     window.queries = [];
+    window.changes = [];
+    window.created = [];
     window.boards = { drawn: [], stopped: 0 };
+    window.rows = [
+      { file: 'Jobs/Fix pump.md', values: { name: 'Fix pump', status: 'To do', hours: '3', rate: '40' } },
+      { file: 'Jobs/Paint fence.md', values: { name: 'Paint fence', status: 'Doing', hours: '5', rate: '30' } },
+      { file: 'Jobs/Gate.md', values: { name: 'Gate', status: 'To do', hours: '1', rate: '50' } },
+    ];
     window.editor = await window.SlateMarkdownEditor.mount(document.getElementById('host'), {
       persist: false, persistSettings: false, workspaceMode: 'preview', showReadyToast: false,
     });
     window.editor.setCardHost({
-      baseRoot: () => '/Vault/',
-      async query(query) { window.queries.push(query); return { columns: ['name'], rows: [{ name: 'Dune', file: 'Vault/Reading/Books/Dune.md' }] }; },
+      baseRoot: () => '/',
+      async query(query) {
+        window.queries.push(query);
+        if (query.source.startsWith('/Vault/')) return { fields: ['name'], rows: [{ file: 'Vault/Reading/Books/Dune.md', values: { name: 'Dune', tags: 'book' }, lists: { tags: ['book'] } }] };
+        return { fields: ['name', 'status'], rows: JSON.parse(JSON.stringify(window.rows)) };
+      },
+      async properties() { return { declared: [{ name: 'status', type: 'choice', options: ['To do', 'Doing', 'Done'] }], used: [] }; },
+      async setProperties(file, set, remove) { window.changes.push({ file, set, remove }); const row = window.rows.find(r => r.file === file); Object.assign(row.values, set); },
+      async createNote(folder, name, properties) { window.created.push({ folder, name, properties }); return `${folder}${name}.md`; },
+      open(file) { window.opened = file; },
     });
     window.editor.setWikiHost({
       async read(name) { return name === 'Books.base' ? books : null; },
@@ -119,26 +236,70 @@ try {
     await page.evaluate(async markdown => { await window.editor.setMarkdown(markdown); }, markdown);
     await page.waitForTimeout(500);
   };
+  const pane = '#previewPane .slate-base';
 
-  await show(['# Reading', '', '```base', books.trimEnd(), '```', ''].join('\n'));
-  const block = await page.evaluate(() => ({
-    cards: [...document.querySelectorAll('#previewPane .slate-base .slate-card')].map(c => c.dataset.cardSource.split('\n').find(l => l.startsWith('source:'))),
-    titles: [...document.querySelectorAll('#previewPane .slate-base .slate-card-title')].map(t => t.textContent),
-    note: document.querySelector('#previewPane .slate-base-note')?.textContent,
-  }));
-  assert.deepEqual(block.cards, ['source: /Vault/Reading/Books/**/*.md', 'source: /Vault/Reading/Books/**/*.md'], 'a ```base block: one grid card per view');
-  assert.deepEqual(block.titles, ['To read', 'By shelf']);
-  assert.match(block.note || '', /Shown in Obsidian only: formulas/);
-  assert.ok((await page.evaluate(() => window.queries.length)) >= 1, 'the cards asked the host for rows');
+  // A ```base block: its views as tabs, the table with a formula and a summary.
+  await show(['# Jobs', '', '```base', jobs.trimEnd(), '```', ''].join('\n'));
+  const table = await page.evaluate(pane => ({
+    tabs: [...document.querySelectorAll(`${pane} .slate-base-tab[role=tab]`)].map(t => t.textContent),
+    heads: [...document.querySelectorAll(`${pane} thead th`)].map(t => t.textContent),
+    rows: [...document.querySelectorAll(`${pane} tbody tr`)].map(r => [...r.cells].map(c => c.textContent)),
+    foot: document.querySelector(`${pane} tfoot`)?.textContent,
+  }), pane);
+  assert.deepEqual(table.tabs, ['All jobs', 'Board']);
+  assert.deepEqual(table.heads, ['Name', 'status', 'hours', 'cost']);
+  assert.deepEqual(table.rows, [['Fix pump', 'To do', '3', '120'], ['Gate', 'To do', '1', '50'], ['Paint fence', 'Doing', '5', '150']]);
+  assert.match(table.foot, /9/, 'the hours summed');
+  const asked = await page.evaluate(() => window.queries.at(-1));
+  assert.equal(asked.source, '/Jobs/**/*.md');
+  assert.equal(asked.lists, true);
 
+  // A click on a column head sorts and writes the sort into the note's block.
+  await page.click(`${pane} thead th:nth-child(3) button`);
+  await page.waitForTimeout(400);
+  assert.match(await page.evaluate(() => window.editor.getMarkdown()), /    sort:\n      - property: note\.hours\n        direction: ASC\n/);
+  assert.deepEqual(await page.evaluate(pane => [...document.querySelectorAll(`${pane} tbody tr td:first-child`)].map(c => c.textContent), pane), ['Gate', 'Fix pump', 'Paint fence'], 'sorted by hours');
+
+  // A cell edit goes to the host.
+  await page.click(`${pane} tbody tr:nth-child(1) td:nth-child(3)`);
+  await page.fill(`${pane} .slate-base-editor`, '2');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  assert.deepEqual(await page.evaluate(() => window.changes.at(-1)), { file: 'Jobs/Gate.md', set: { hours: 2 }, remove: [] });
+
+  // The filter panel: a plain filter row is written as an Obsidian statement.
+  await page.click(`${pane} .slate-base-tool:has-text("Filter")`);
+  await page.click(`${pane} .slate-base-panel .slate-base-add:has-text("Add filter")`);
+  await page.waitForTimeout(400);
+  assert.match(await page.evaluate(() => window.editor.getMarkdown()), /    filters:\n      and:\n        - '!\w+\.isEmpty\(\)'\n/);
+  await page.click(`${pane} .slate-base-tool:has-text("Filter")`);
+
+  // The board: columns from the view and the template, a card dragged to Done changes its status.
+  await page.click(`${pane} .slate-base-tab:has-text("Board")`);
+  await page.waitForTimeout(400);
+  const board = await page.evaluate(pane => [...document.querySelectorAll(`${pane} .slate-base-board-column[data-column]`)].map(c => [c.dataset.column, c.querySelectorAll('.slate-base-board-card').length]), pane);
+  assert.deepEqual(board, [['To do', 2], ['Doing', 1], ['Done', 0]]);
+  await page.dragAndDrop(`${pane} .slate-base-board-card[data-file="Jobs/Paint fence.md"]`, `${pane} .slate-base-board-column[data-column="Done"] .slate-base-board-cards`);
+  await page.waitForTimeout(500);
+  assert.deepEqual(await page.evaluate(() => window.changes.at(-1)), { file: 'Jobs/Paint fence.md', set: { status: 'Done' }, remove: [] });
+  assert.equal(await page.locator(`${pane} .slate-base-board-column[data-column="Done"] .slate-base-board-card`).count(), 1, 'the card shows in Done');
+  await page.click(`${pane} .slate-base-board-column[data-column="Doing"] .slate-base-board-new`);
+  await page.fill(`${pane} .slate-base-board-column[data-column="Doing"] .slate-base-name`, 'Fix roof');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  assert.deepEqual(await page.evaluate(() => window.created.at(-1)), { folder: '/Jobs/', name: 'Fix roof', properties: { status: 'Doing' } }, '+ New in a column: named in place, with that column\'s value');
+
+  // ![[Books.base]] is read through the wiki host and drawn; boards as before.
   await show(['# Shelf', '', '![[Books.base]]', '', '![[Board.canvas|300]]', ''].join('\n'));
   const embeds = await page.evaluate(() => ({
-    base: document.querySelectorAll('#previewPane .slate-base-embed .slate-card').length,
+    tabs: [...document.querySelectorAll('#previewPane .slate-base-embed .slate-base-tab[role=tab]')].map(t => t.textContent),
+    rows: document.querySelectorAll('#previewPane .slate-base-embed tbody tr').length,
     board: document.querySelector('#previewPane .slate-canvas-embed .test-board')?.textContent,
     height: document.querySelector('#previewPane .slate-canvas-embed-content')?.style.height,
     drawn: window.boards.drawn,
   }));
-  assert.equal(embeds.base, 2, '![[Books.base]] drawn as its cards');
+  assert.deepEqual(embeds.tabs, ['To read', 'By shelf'], '![[Books.base]] drawn with its views');
+  assert.equal(embeds.rows, 1);
   assert.equal(embeds.board, 'board', '![[Board.canvas]] drawn by the host');
   assert.equal(embeds.height, '300px', 'a size after | sets the board height');
   assert.deepEqual(embeds.drawn, [{ name: 'Board.canvas', editable: true }]);
@@ -146,15 +307,20 @@ try {
   await page.waitForTimeout(200);
   assert.equal(await page.evaluate(() => window.boards.stopped), 1, 'a board that leaves the page is taken away');
 
-  // Edit draws the embed too (a widget), and the base block.
-  await page.evaluate(async () => {
-    await window.editor.setMarkdown('# Shelf\n\n![[Board.canvas]]\n\ntext\n');
+  // Edit draws the embed too (a widget), and the base block with its ✎.
+  await page.evaluate(async jobs => {
+    await window.editor.setMarkdown(`# Shelf\n\n![[Board.canvas]]\n\n\`\`\`base\n${jobs}\`\`\`\n\ntext\n`);
     await window.editor.setWorkspaceMode('edit');
-  });
-  await page.waitForTimeout(500);
+  }, jobs);
+  await page.waitForTimeout(700);
   assert.equal(await page.locator('.cm-content .slate-canvas-embed .test-board').count(), 1, 'edit: the board is drawn in the note');
+  assert.equal(await page.locator('.cm-content .slate-base .slate-base-tab[role=tab]').count(), 2, 'edit: the base is drawn');
+  assert.equal(await page.locator('.cm-content .slate-base .card-source-toggle').count(), 1, 'edit: the base has its ✎');
+  await page.click('.cm-content .slate-base .slate-base-tab:has-text("Board")');
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('.cm-content .slate-base .slate-base-board').count(), 1, 'edit: a tab click shows the board, not the text');
   assert.deepEqual(errors, [], 'no page errors');
-  console.log('Bases check passed: base YAML read, views as grid cards, ```base blocks, ![[x.base]] and ![[x.canvas]] embeds.');
+  console.log('Bases check passed: the model (filters, formulas, sorting, grouping, summaries, writing back), tabs, table edits, filters, the Kanban board, embeds.');
 } finally {
   await browser?.close();
   rmSync(directory, { recursive: true, force: true });

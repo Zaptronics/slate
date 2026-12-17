@@ -1921,9 +1921,78 @@
 .slate-editor-host.slate-slides .slate-slides-bar button:hover{ background: var(--panel-hover); color: var(--text); }
 .slate-editor-host.slate-slides .slate-slides-count{ min-width: 54px; text-align: center; font-variant-numeric: tabular-nums; }
 @media print{ .slate-editor-host.slate-slides{ display: none; } }
-/* Obsidian bases (0.39.0): one grid card per view; what only Obsidian shows, named under them. */
-.slate-editor-host .slate-base{ display: grid; gap: 10px; margin: .6em 0; }
-.slate-editor-host .slate-base-note{ margin: 0; font-size: .82em; color: var(--text-muted); }
+
+/* Bases (0.41.0, Obsidian release J) and Kanban boards (release K). */
+.slate-editor-host .slate-base{ margin: .6em 0; position: relative; font-family: var(--font-ui); }
+.slate-editor-host .slate-base-view{ display: grid; gap: 8px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px 6px; background: var(--panel, transparent); }
+.slate-editor-host .slate-base-tabs{ display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+.slate-editor-host .slate-base-tab{ font: inherit; font-size: .9em; padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.slate-editor-host .slate-base-tab:hover{ background: var(--panel-hover, rgba(0,0,0,.04)); color: var(--text); }
+.slate-editor-host .slate-base-tab.is-active{ border-color: var(--border); background: var(--accent-soft, transparent); color: var(--text); font-weight: 600; }
+.slate-editor-host .slate-base-toolbar{ display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.slate-editor-host .slate-base-search{ flex: 1 1 140px; min-width: 0; font: inherit; font-size: .9em; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; }
+.slate-editor-host .slate-base-tool,
+.slate-editor-host .slate-base-add,
+.slate-editor-host .slate-base-move,
+.slate-editor-host .slate-base-remove,
+.slate-editor-host .slate-base-danger,
+.slate-editor-host .slate-base-board-new{ font: inherit; font-size: .85em; padding: 3px 9px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; }
+.slate-editor-host .slate-base-tool.is-active{ border-color: var(--accent); color: var(--accent-strong, var(--accent)); }
+.slate-editor-host .slate-base-new{ margin-left: auto; }
+.slate-editor-host .slate-base-remove,
+.slate-editor-host .slate-base-move{ padding: 2px 7px; }
+.slate-editor-host .slate-base-danger{ color: var(--danger); border-color: var(--danger); }
+.slate-editor-host .slate-base-panel{ display: grid; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-muted, transparent); font-size: .9em; }
+.slate-editor-host .slate-base-row{ display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.slate-editor-host .slate-base-field{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.slate-editor-host .slate-base-field > span{ min-width: 7em; color: var(--text-muted); }
+.slate-editor-host .slate-base-select,
+.slate-editor-host .slate-base-input{ font: inherit; font-size: .95em; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel, transparent); color: inherit; max-width: 100%; }
+.slate-editor-host .slate-base-expression{ flex: 1 1 220px; font-family: var(--font-editor); }
+.slate-editor-host .slate-base-limit{ width: 6em; }
+.slate-editor-host .slate-base-columns{ margin: 0; padding-left: 1.4em; display: grid; gap: 4px; }
+.slate-editor-host .slate-base-column-name{ min-width: 9em; }
+.slate-editor-host .slate-base-hint{ margin: 0; color: var(--text-muted); font-size: .9em; }
+.slate-editor-host .slate-base-foot{ font-size: .82em; color: var(--text-muted); }
+.slate-editor-host .slate-base-warning{ color: var(--danger); }
+.slate-editor-host .slate-base-table tr.slate-base-group td{ font-weight: 600; background: var(--panel-muted, transparent); }
+.slate-editor-host .slate-base-table tfoot td{ border-bottom: none; color: var(--text-muted); font-size: .9em; }
+.slate-editor-host .slate-base-summary-choice{ font: inherit; font-size: .9em; border: none; background: transparent; color: var(--text-muted); padding: 0; cursor: pointer; }
+.slate-editor-host .slate-base-empty{ color: var(--text-muted); }
+.slate-editor-host .slate-base-cell-error{ color: var(--danger); cursor: help; }
+.slate-editor-host .slate-base-pills{ display: inline-flex; flex-wrap: wrap; gap: 3px; }
+.slate-editor-host .slate-base-pill{ padding: 0 7px; border-radius: 999px; background: var(--accent-soft, rgba(0,0,0,.06)); font-size: .9em; }
+.slate-editor-host .slate-base-tick.is-on{ color: var(--accent); }
+.slate-editor-host .slate-base :is(td, span).is-editable{ cursor: text; }
+.slate-editor-host .slate-base :is(td, span).is-editable:hover{ outline: 1px dashed var(--border); outline-offset: -2px; }
+.slate-editor-host .slate-base-editor{ font: inherit; width: 100%; min-width: 6em; box-sizing: border-box; padding: 2px 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--panel, transparent); color: inherit; }
+.slate-editor-host .slate-base-group-title{ margin: .4em 0 .2em; font-size: .95em; }
+.slate-editor-host .slate-base-cards{ display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.slate-editor-host .slate-base-card{ border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--panel, transparent); display: grid; gap: 3px; font-size: .9em; min-width: 0; }
+.slate-editor-host .slate-base-picture{ width: calc(100% + 20px); margin: -8px -10px 4px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px 8px 0 0; }
+.slate-editor-host .slate-base-card-title{ font-weight: 600; overflow-wrap: anywhere; }
+.slate-editor-host .slate-base-card-line{ display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.slate-editor-host .slate-base-card-label{ color: var(--text-muted); font-size: .9em; flex: 0 0 auto; }
+.slate-editor-host .slate-base-card-value{ flex: 1 1 auto; min-width: 2em; overflow-wrap: anywhere; }
+.slate-editor-host .slate-base-list{ margin: 0; padding-left: 1.2em; }
+.slate-editor-host .slate-base-list-rest{ color: var(--text-muted); }
+.slate-editor-host .slate-base-board{ display: grid; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
+.slate-editor-host .slate-base-lane-title{ font-weight: 600; font-size: .92em; margin: 2px 0 4px; }
+.slate-editor-host .slate-base-board-columns{ display: flex; gap: 10px; align-items: flex-start; }
+.slate-editor-host .slate-base-board-column{ flex: 0 0 240px; display: grid; gap: 6px; padding: 8px; border-radius: 8px; background: var(--panel-muted, rgba(0,0,0,.03)); border: 1px solid var(--border); }
+.slate-editor-host .slate-base-board-head{ display: flex; justify-content: space-between; gap: 6px; font-weight: 600; font-size: .9em; cursor: grab; }
+.slate-editor-host .slate-base-board-count{ color: var(--text-muted); font-weight: 400; }
+.slate-editor-host .slate-base-board-cards{ display: grid; gap: 6px; min-height: 36px; }
+.slate-editor-host .slate-base-board-card{ cursor: grab; touch-action: manipulation; }
+.slate-editor-host .slate-base-board-card.is-ghost{ opacity: .4; }
+.slate-editor-host .slate-base-board-card.is-chosen{ box-shadow: var(--shadow); }
+.slate-editor-host .slate-base-board-new{ justify-self: start; border-style: dashed; color: var(--text-muted); }
+.slate-editor-host .slate-base-board-add{ background: transparent; border-style: dashed; }
+.slate-editor-host .slate-base :is(button, select, input):focus-visible{ outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 640px){
+  .slate-editor-host .slate-base-board-column{ flex-basis: 78vw; }
+  .slate-editor-host .slate-base-new{ margin-left: 0; }
+}
 /* ![[Board.canvas]] and ![[Books.base]] in a note (0.39.0): the host draws the board in the box. */
 .slate-editor-host .slate-canvas-embed,
 .slate-editor-host .slate-base-embed{ margin: .6em 0; }

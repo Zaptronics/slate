@@ -119,7 +119,7 @@ export interface SlateWikiHost {
    * Draws ![[Board.canvas]] (0.39.0) into `element` (a box Slate sizes, 420 px high unless |N gives a
    * height). `editable` is false in read-only views. Return a function to take the board away:
    * Slate calls it once the embed has left the page. Without canvas, the embed is a link.
-   * A ![[Books.base]] embed is read with read(name) and drawn as the base's cards.
+   * A ![[Books.base]] embed is read with read(name) and drawn as the base's views.
    */
   canvas?(element: HTMLElement, name: string, options: { editable: boolean }): (() => void) | void | Promise<(() => void) | void>;
   /**
@@ -128,6 +128,12 @@ export interface SlateWikiHost {
    * query as typed. Without suggest, typing [[ shows nothing.
    */
   suggest?(query: string, context: { embed: boolean }): SlateWikiSuggestion[] | Promise<SlateWikiSuggestion[]>;
+  /**
+   * Writes a base's new text into the .base file a ![[Books.base]] embed names (0.41.0): a change to
+   * one of its views (sort, filters, columns, a new view). Without it such changes last until the
+   * page is drawn again.
+   */
+  writeBase?(name: string, text: string): Promise<unknown>;
 }
 
 /** One [[ suggestion (0.34.0). */
@@ -163,6 +169,13 @@ export interface SlateCardQuery {
   /** The viewer's date, YYYY-MM-DD, for `today` in where. */
   today: string;
   /**
+   * A base's rows (0.41.0, Metatrash 0.144.0): each row's `lists`, `size`, and up to 2000 rows; Slate
+   * filters, sorts and groups them itself. An older host refuses it; Slate then asks again without.
+   */
+  lists?: boolean;
+  /** With lists: each file's `modified` and `created` times, for file.mtime and file.ctime. */
+  times?: boolean;
+  /**
    * A sql grid's page (Slate 0.30.0, Metatrash 0.114.0): the host answers with that page's rows and
    * `total`. With `values`, the host answers instead with the column's different values, one per row.
    */
@@ -185,7 +198,18 @@ export interface SlateCardPage {
 export interface SlateCardQueryResult {
   kind: "rows" | "groups" | "count";
   fields: string[];
-  rows?: { file?: string; line?: number; values: Record<string, string> }[];
+  rows?: {
+    file?: string;
+    line?: number;
+    values: Record<string, string>;
+    /** With lists (0.41.0): the fields with other than one value, as lists. */
+    lists?: Record<string, string[]>;
+    /** With lists: the file's size in bytes. */
+    size?: number;
+    /** With times: RFC 3339 times of the file's last and first change. */
+    modified?: string;
+    created?: string;
+  }[];
   groups?: { group: string; count: number; value: number }[];
   count: number;
   value: number;
@@ -225,6 +249,19 @@ export interface SlateCardHost {
    * them out. SlateMarkdownEditor.properties.set does the text change.
    */
   setProperties?(file: string, set: Record<string, SlatePropertyValue>, remove?: string[]): Promise<unknown>;
+  /**
+   * A new note for a base (0.41.0, + New note and a Kanban column's + New, named by the person in
+   * the base): writes `name`.md in `folder` (a space path ending in /, "/" for the top) with
+   * `properties` in its front matter and gives its space path. Refuse a name already taken.
+   * Without it a base offers no new notes.
+   */
+  createNote?(folder: string, name: string, properties: Record<string, SlatePropertyValue>): Promise<string | null>;
+  /**
+   * The address of a picture a base's cards show (0.41.0, a view's image: property): `name` is the
+   * property's value (a wiki link's name, a path or a web address), `note` the space path of the
+   * note it is in. "" shows none.
+   */
+  pictureUrl?(name: string, note: string): string;
   /**
    * The open note is a template (its front matter has a properties: block): "Use for a Folder…"
    * in its Template fields panel (0.37.0) asks the host to make it a folder's template, usually by
@@ -607,7 +644,7 @@ export interface SlateEditorApi {
    * and give it `preview-pane view-only` for the editor's styles. `title: false` leaves front matter
    * hidden instead of showing its title; `footnotes: false` leaves the footnote list out.
    */
-  renderInto(element: HTMLElement, markdown: string, options?: { title?: boolean; footnotes?: boolean; /** Preview's Properties box (0.39.0); false leaves it out. */ properties?: boolean }): Promise<boolean>;
+  renderInto(element: HTMLElement, markdown: string, options?: { title?: boolean; footnotes?: boolean; /** Preview's Properties box (0.39.0); false leaves it out. */ properties?: boolean; /** A base drawn here keeps changes to its views by calling this with the base's new text (0.41.0, a .base file). */ saveBase?: (text: string) => Promise<unknown> }): Promise<boolean>;
   /** Ends the slides; false when they weren't showing. */
   endPresent(): boolean;
   isPresenting(): boolean;
