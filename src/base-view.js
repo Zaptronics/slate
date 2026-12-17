@@ -772,10 +772,38 @@ export function cellContent(ctx, id, scope) {
   }
   if (Array.isArray(value)) {
     const wrap = el('span', 'slate-base-pills');
-    for (const v of value) wrap.append(el('span', 'slate-base-pill', displayValue(v)));
+    for (const v of value) {
+      const pill = el('span', 'slate-base-pill');
+      pill.append(linkOrText(ctx, v));
+      wrap.append(pill);
+    }
     return wrap;
   }
-  return document.createTextNode(displayValue(value));
+  return linkOrText(ctx, value);
+}
+
+/**
+ * A value as text, or, when it is one [[link]] as Obsidian writes them in properties, the link
+ * (its alias or name) that opens the note (0.42.0): a note the base loaded opens by its path, any
+ * other is left to the host as a wiki link.
+ */
+function linkOrText(ctx, value) {
+  const text = displayValue(value);
+  const m = typeof value === 'string' ? value.trim().match(/^\[\[([^\]|#]+)(#[^\]|]*)?(?:\|([^\]]*))?\]\]$/) : null;
+  if (!m) return document.createTextNode(text);
+  const name = m[1].trim();
+  const link = el('a', 'slate-card-link slate-base-link', (m[3] || name.split('/').pop()).trim());
+  link.href = '#';
+  link.title = name;
+  const file = ctx.result?.context?.files?.find(name);
+  if (file) {
+    link.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); ctx.openFile(file.path); });
+  } else {
+    link.classList.add('wiki-link');
+    link.dataset.noteName = name;
+    link.addEventListener('click', event => event.preventDefault());
+  }
+  return link;
 }
 
 /** Opens an editor in `cell` for a note property; Enter or leaving saves, Escape doesn't. */
