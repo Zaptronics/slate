@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.42.0 - Excalidraw drawings in notes, links between notes in bases (2026-12-17)
+
+Collumii Obsidian release L (Dave's roadmap phases 3 to 8, thread "Build Excalidraw, calendar, tasks, Gantt and reporting"). Tier: Core. Vendored by Slate Viewer 0.101.0 and Collumii (Company 0.96.134) with Metatrash 0.145.0.
+
+- **Excalidraw drawings embed** (`src/markdown-extras.js`, `src/slate.js`): `![[Plan.excalidraw]]` and `![[Plan.excalidraw.md]]` (Obsidian's Excalidraw plugin format) are a new embed kind, `drawing`, drawn by the host's new wiki host `drawing(element, name, { editable, height })` like canvas boards (a size after `|` sets the height; the host's drawing is taken away when the embed leaves the page). Without the host method the embed shows as a link. `.excalidraw` files colour as JSON. `slate.css` (the drawing box), `slate-editor.d.ts` (`SlateEmbedKind` "drawing", `SlateWikiHost.drawing`).
+- **Links between notes in bases** (phase 7, reporting; `src/base-expr.js`, `src/bases.js`): `file("Acme")`, `file(note.client)` and Obsidian's `link.asFile()` find a linked note among the rows the base loaded, so `client.asFile().properties.region` reads the client's region; `file.backlinks` lists the notes whose properties link to a note (roll-ups such as `file.backlinks.map(value.properties.hours).sum()`), and `file.links` the links in its properties. A link to a note the base didn't load is empty, never an error; chains of links stay finite. Only rows inside the base's source are known: a Clients base sees the Jobs linking to it only when its source covers both folders.
+- Host-registered view types (0.41.0's `bases.registerView`) are how Slate Viewer 0.101.0 adds its calendar, tasks, timeline, Gantt and chart views; nothing of them is in `slate.js`.
+- Tests: `test/bases-check.mjs` adds relationships (asFile, file(), backlinks roll-up, a missing link, a cycle) and a drawing embed; `test/markdown-extras-check.mjs` the drawing embed kind. `APP_VERSION` 0.42.0. Claude ran every check in `test/` (24); all passed. See docs/release-0.42.0.md.
+
 ## 0.41.0 - Whole Obsidian bases, and Kanban boards (2026-12-17)
 
 Collumii Obsidian releases J and K (Dave's roadmap phases 1 and 2, thread "Build Obsidian releases J and K"). Tier: Core. Vendored by Slate Viewer 0.100.0 and Collumii (Company 0.96.133) with Metatrash 0.144.0.
