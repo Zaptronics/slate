@@ -13,6 +13,7 @@
 //       columns: [To do, Doing, Done]
 //       swimlanes: note.assignee
 //       order: [file.name, note.due, note.assignee]
+//       cardOrder: [Jobs/Fix leaking tap.md, ...]   (0.42.2: where cards were dropped)
 
 import Sortable from 'sortablejs';
 import { NONE, boardColumns, keysOf, movedValue } from './base-kanban-model.js';
@@ -48,6 +49,10 @@ function drawKanban(body, ctx) {
   board.setAttribute('aria-label', `${view.name}: columns by ${ctx.label(column)}`);
   const sortables = [];
   const byPath = new Map(notes.map(s => [s.file.path, s]));
+  // Cards sit where they were dropped (0.42.2): the view keeps their order as cardOrder.
+  const manual = Array.isArray(view.raw?.cardOrder) ? view.raw.cardOrder.map(String) : [];
+  const place = new Map(manual.map((p, i) => [p, i]));
+  const placed = list => (place.size ? list.map((s, i) => [s, place.has(s.file.path) ? place.get(s.file.path) : manual.length + i]).sort((a, b) => a[1] - b[1]).map(([s]) => s) : list);
 
   for (const lane of lanes) {
     const laneBox = el('div', 'slate-base-lane');
@@ -59,7 +64,7 @@ function drawKanban(body, ctx) {
     for (const key of columns) {
       const col = el('section', 'slate-base-board-column');
       col.dataset.column = key;
-      const inColumn = notes.filter(s => keysOf(ctx, column, s).includes(key) && (lane === null || keysOf(ctx, view.swimlanes, s).includes(lane)));
+      const inColumn = placed(notes.filter(s => keysOf(ctx, column, s).includes(key) && (lane === null || keysOf(ctx, view.swimlanes, s).includes(lane))));
       const head = el('header', 'slate-base-board-head');
       head.append(el('span', 'slate-base-board-name', label(key)), el('span', 'slate-base-board-count', String(inColumn.length)));
       col.append(head);
@@ -98,10 +103,14 @@ function drawKanban(body, ctx) {
             const to = event.to.dataset.column;
             const fromLane = event.from.dataset.lane;
             const toLane = event.to.dataset.lane;
-            if (from === to && fromLane === toLane) return;
+            if (from === to && fromLane === toLane && event.oldIndex === event.newIndex) return;
+            // The order the person sees now, kept first so the redraw shows it.
+            const order = [...new Set([...board.querySelectorAll('.slate-base-board-card')].map(c => c.dataset.file).filter(Boolean))];
+            const kept = [...order, ...manual.filter(p => !order.includes(p) && !byPath.has(p))].slice(0, 1000);
+            if (view.raw) view.raw.cardOrder = kept;
             const scope = byPath.get(card.dataset.file);
-            if (!scope) return;
-            void moveCard(ctx, scope, column, from, to, view.swimlanes, fromLane, toLane);
+            const moved = scope && (from !== to || fromLane !== toLane) ? moveCard(ctx, scope, column, from, to, view.swimlanes, fromLane, toLane) : Promise.resolve();
+            void moved.then(() => { if (ctx.canSave) ctx.saveView(raw => { raw.cardOrder = kept; }); else ctx.redraw(); });
           },
         }));
       }

@@ -298,6 +298,19 @@ try {
   await page.waitForTimeout(300);
   assert.deepEqual(await page.evaluate(() => window.changes.at(-1)), { file: 'Jobs/Gate.md', set: { hours: 2 }, remove: [] });
 
+  // A status-like cell is picked from a list (0.42.2): the template's choices and Other…, not typed.
+  await page.click(`${pane} tbody tr:nth-child(1) td:nth-child(2)`);
+  const picker = await page.evaluate(pane => { const s = document.querySelector(`${pane} select.slate-base-editor`); return s ? [...s.options].map(o => o.textContent) : null; }, pane);
+  assert.deepEqual(picker, ['—', 'To do', 'Doing', 'Done', 'Other…'], 'status picked from its choices');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  // A number cell: what is there is selected, so typing replaces it.
+  await page.click(`${pane} tbody tr:nth-child(2) td:nth-child(3)`);
+  await page.keyboard.type('7');
+  assert.equal(await page.evaluate(() => document.activeElement.value), '7', 'the value was selected: typing replaced it');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+
   // The filter panel: a plain filter row is written as an Obsidian statement.
   await page.click(`${pane} .slate-base-tool:has-text("Filter")`);
   await page.click(`${pane} .slate-base-panel .slate-base-add:has-text("Add filter")`);
@@ -320,6 +333,16 @@ try {
   await page.waitForTimeout(300);
   assert.deepEqual(await page.evaluate(() => window.created.at(-1)), { folder: '/Jobs/', name: 'Fix roof', properties: { status: 'Doing' } }, '+ New in a column: named in place, with that column\'s value');
 
+  // A card dropped under another in its column stays there (0.42.2), kept in the view as cardOrder.
+  const todo = `${pane} .slate-base-board-column[data-column="To do"] .slate-base-board-cards`;
+  const firstCard = await page.evaluate(todo => document.querySelector(`${todo} .slate-base-board-card`).dataset.file, todo);
+  const box = await page.locator(todo).boundingBox();
+  await page.dragAndDrop(`${todo} .slate-base-board-card[data-file="${firstCard}"]`, todo, { targetPosition: { x: box.width / 2, y: box.height - 4 } });
+  await page.waitForTimeout(600);
+  const order = await page.evaluate(todo => [...document.querySelectorAll(`${todo} .slate-base-board-card`)].map(c => c.dataset.file), todo);
+  assert.equal(order.at(-1), firstCard, 'the card stays where it was dropped');
+  assert.match(await page.evaluate(() => window.editor.getMarkdown()), /cardOrder:/, 'the order is kept in the view');
+
   // ![[Books.base]] is read through the wiki host and drawn; boards as before.
   await show(['# Shelf', '', '![[Books.base]]', '', '![[Board.canvas|300]]', '', '![[Sketch.excalidraw|250]]', ''].join('\n'));
   const embeds = await page.evaluate(() => ({
@@ -336,7 +359,7 @@ try {
   assert.equal(embeds.board, 'board', '![[Board.canvas]] drawn by the host');
   assert.equal(embeds.height, '300px', 'a size after | sets the board height');
   assert.equal(embeds.drawing, 'drawing', '![[Sketch.excalidraw]] drawn by the host (0.42.0)');
-  assert.equal(embeds.drawingHeight, '250px', 'a size after | sets the drawing height');
+  assert.equal(embeds.drawingHeight, '500px', 'a size after | sets the drawing height, at least 500px (0.42.2: lower, Excalidraw takes its phone layout)');
   assert.deepEqual(embeds.drawn, [{ name: 'Board.canvas', editable: true }, { name: 'Sketch.excalidraw', editable: true, drawing: true }]);
   await show('# Other\n');
   await page.waitForTimeout(200);
@@ -366,8 +389,30 @@ try {
   }, jobs);
   assert.match(hosted.text || '', /^calendar of \d+$/, 'a host view draws as itself');
   assert.ok(hosted.types.includes('calendar'));
+  // Reading (0.42.2): no cell can be changed, no note added, and a change to the view isn't saved.
+  await show(['# Jobs', '', '```base', jobs.trimEnd(), '```', ''].join('\n'));
+  await page.evaluate(() => window.editor.setReadOnly(true));
+  await page.waitForTimeout(500);
+  await page.click(`${pane} .slate-base-tab:has-text("All jobs")`);
+  await page.waitForTimeout(400);
+  const before = await page.evaluate(() => window.editor.getMarkdown());
+  const reading = await page.evaluate(pane => ({
+    editable: document.querySelectorAll(`${pane} .is-editable`).length,
+    add: document.querySelectorAll(`${pane} .slate-base-new`).length,
+    marked: document.querySelectorAll(`${pane} .slate-base-view.is-reading`).length,
+  }), pane);
+  assert.deepEqual(reading, { editable: 0, add: 0, marked: 1 }, 'reading: nothing to change');
+  await page.click(`${pane} thead th:nth-child(2) button`);
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.editor.getMarkdown()), before, 'reading: a sort isn\'t written');
+  await page.evaluate(() => window.editor.setReadOnly(false));
+  await page.waitForTimeout(500);
+  await page.evaluate(() => window.editor.setWorkspaceMode('preview'));
+  await page.waitForTimeout(800);
+  assert.ok(await page.locator(`${pane} .is-editable`).count() > 0, 'editing again: cells can be changed');
+
   assert.deepEqual(errors, [], 'no page errors');
-  console.log('Bases check passed: the model (filters, formulas, sorting, grouping, summaries, writing back), tabs, table edits, filters, the Kanban board, embeds (bases, boards, drawings).');
+  console.log('Bases check passed: the model (filters, formulas, sorting, grouping, summaries, writing back), tabs, table edits, filters, the Kanban board (and where cards are dropped), embeds (bases, boards, drawings), reading mode.');
 } finally {
   await browser?.close();
   rmSync(directory, { recursive: true, force: true });

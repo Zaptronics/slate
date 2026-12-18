@@ -14,7 +14,7 @@ const viewTypes = new Map();
 /**
  * Adds a view type: draw(element, ctx) fills `element` with the view. ctx: { base, view, result
  * (runView's answer), host, editable, setProperty(scope, id, value), createNote(properties),
- * openFile(path), cell(id, scope), label(id), saveView(change), redraw() }.
+ * openFile(path), cell(id, scope), label(id), saveView(change), redraw(), fitWidth() }.
  */
 export function registerBaseView(type, definition) {
   viewTypes.set(String(type).toLowerCase(), definition);
@@ -153,10 +153,32 @@ async function askRows(host, query) {
   }
 }
 
+/**
+ * Whether this person may change things here now (0.42.2): the host's canWrite() (the website while
+ * reading says no) and the editor's (a read-only note says no). Asked at every paint, so a switch
+ * between reading and editing is followed.
+ */
+function writable(state) {
+  const { options } = state;
+  if (typeof options.canWrite === 'function' && options.canWrite() === false) return false;
+  if (typeof options.host?.canWrite === 'function' && options.host.canWrite() === false) return false;
+  return true;
+}
+
+/** Paints every base under `root` again (the editor switched between reading and editing). */
+export function repaintBases(root) {
+  for (const element of root?.querySelectorAll?.('.slate-base-view') ?? []) {
+    const state = element.slateBase;
+    if (state?.rows) paint(element, state);
+  }
+}
+
 function paint(element, state, message = '', isError = false, keepTop = false) {
   const { base, look, options } = state;
   const view = base.views[look.tab];
-  const canSave = typeof options.save === 'function';
+  const canWrite = writable(state);
+  const canSave = typeof options.save === 'function' && canWrite;
+  element.classList.toggle('is-reading', !canWrite);
   const parts = [];
   // Typing in the search box redraws only the notes, so the box keeps its focus.
   const top = keepTop ? [...element.children].filter(c => !c.matches('.slate-base-body, .slate-base-foot')) : [];
@@ -199,6 +221,50 @@ function paint(element, state, message = '', isError = false, keepTop = false) {
   if (view.type !== view.drawAs) foot.append(el('span', 'slate-base-warning', ` · a ${view.type} view shows here as a table`));
   parts.push(foot);
   replace(element, parts);
+  widenSoon(element);
+}
+
+// ---- Width --------------------------------------------------------------------------------------
+
+/**
+ * A view wider than the text (a board of many columns, a long timeline) widens its box into the
+ * page's margins, up to the page's width, and scrolls inside past that (0.42.2). Only in the
+ * reading pane; the edit view keeps the text's width.
+ */
+function widenSoon(element) {
+  if (typeof requestAnimationFrame !== 'function') return;
+  cancelAnimationFrame(element.slateWiden || 0);
+  element.slateWiden = requestAnimationFrame(() => widen(element));
+  if (!element.slateWidthWatch && typeof ResizeObserver === 'function') {
+    const pane = element.closest('.preview-pane');
+    if (!pane) return;
+    let last = pane.clientWidth;
+    element.slateWidthWatch = new ResizeObserver(() => {
+      if (!element.isConnected) { element.slateWidthWatch.disconnect(); return; }
+      if (pane.clientWidth === last) return;
+      last = pane.clientWidth;
+      widenSoon(element);
+    });
+    element.slateWidthWatch.observe(pane);
+  }
+}
+
+function widen(element) {
+  const box = element.closest('.slate-base') || element;
+  const pane = box.closest('.preview-pane');
+  box.style.marginInline = '';
+  if (!pane || !element.isConnected) return;
+  const body = element.querySelector(':scope > .slate-base-body');
+  const inner = body?.firstElementChild;
+  if (!body || !inner) return;
+  const wanted = Math.max(inner.scrollWidth, ...[...body.querySelectorAll('.slate-base-board, .slate-grid-frame, .slate-base-wide')].map(n => n.scrollWidth)) - body.clientWidth;
+  if (wanted <= 4) return;
+  const gutter = 24;
+  const paneBox = pane.getBoundingClientRect();
+  const own = box.getBoundingClientRect();
+  const room = Math.max(0, Math.min(own.left - paneBox.left - gutter, paneBox.right - gutter - own.right));
+  const each = Math.min(room, Math.ceil(wanted / 2));
+  if (each > 0) box.style.marginInline = `-${each}px`;
 }
 
 /** Puts the parts in, leaving in place those already there (the search box keeps its focus). */
@@ -211,7 +277,7 @@ function viewContext(element, state, result, canSave) {
   const { base, look, options } = state;
   const view = base.views[look.tab];
   const host = options.host;
-  const editable = typeof host?.setProperties === 'function';
+  const editable = typeof host?.setProperties === 'function' && writable(state);
   const redraw = () => paint(element, state);
   return {
     base,
@@ -249,10 +315,12 @@ function viewContext(element, state, result, canSave) {
       }
       return true;
     },
-    createNote: typeof host?.createNote === 'function' ? (name, properties) => createNote(element, state, view, name, properties) : null,
+    createNote: typeof host?.createNote === 'function' && editable ? (name, properties) => createNote(element, state, view, name, properties) : null,
     saveView: change => saveView(element, state, change),
     redraw,
     refresh: () => refreshBase(element),
+    // A view drawn later (a host's, once its code loads) asks for the box's width again (0.42.2).
+    fitWidth: () => widenSoon(element),
   };
 }
 
@@ -289,13 +357,19 @@ function typedFor(state, id, raw) {
 function choicesFor(state, id, result) {
   const name = id.replace(/^note\./, '');
   const out = [...(state.choices[name] || [])];
-  for (const row of state.rows || []) {
+  let used = 0;
+  // The notes this view shows (0.42.2): not every note the host read for the base, so a Kanban board
+  // or a status list doesn't take values from notes in other folders.
+  const rows = result?.groups ? result.groups.flatMap(g => g.rows.map(scope => scope.row)) : state.rows || [];
+  for (const row of rows) {
     const values = row.lists?.[name] ?? [row.values?.[name]];
     for (const v of values) {
       const s = String(v ?? '').trim();
+      if (s) used++;
       if (s && !out.includes(s) && out.length < 100) out.push(s);
     }
   }
+  out.used = used;
   return out;
 }
 
@@ -312,7 +386,7 @@ async function saveView(element, state, change) {
   if (!again.error) state.base = again;
   paint(element, state);
   await refresh(element, state);
-  if (typeof options.save === 'function') {
+  if (typeof options.save === 'function' && writable(state)) {
     try {
       await options.save(text);
     } catch (error) {
@@ -446,13 +520,13 @@ function toolbar(element, state, canSave) {
     bar.append(b);
   }
   const host = state.options.host;
-  if (typeof host?.createNote === 'function') {
+  if (typeof host?.createNote === 'function' && writable(state)) {
     const add = button('+ New note', 'slate-base-tool slate-base-new', () => {
       askName(add, name => createNote(element, state, view, name, {}));
     }, 'A new note in this base');
     bar.append(add);
   }
-  if (!canSave) bar.title = 'Changes to the view last until the page is opened again: this base can’t be saved here.';
+  if (!canSave) bar.title = writable(state) ? 'Changes to the view last until the page is opened again: this base can’t be saved here.' : 'Reading: changes to the view last until the page is opened again. Turn editing on to keep them.';
   return bar;
 }
 
@@ -544,7 +618,7 @@ function panelFor(element, state, which, canSave) {
   } else if (which === 'properties') {
     propertiesPanel(panel, state, view, save);
   }
-  if (!canSave) panel.append(el('p', 'slate-base-hint', 'This base can’t be saved here, so changes last until it is opened again.'));
+  if (!canSave) panel.append(el('p', 'slate-base-hint', writable(state) ? 'This base can’t be saved here, so changes last until it is opened again.' : 'Reading: changes last until it is opened again. Turn editing on to keep them.'));
   return panel;
 }
 
@@ -816,44 +890,63 @@ export function editCell(ctx, cell, id, scope) {
     void ctx.setProperty(scope, id, !(current === true));
     return;
   }
-  let input;
+  // What the cell showed, put back when nothing changes (no redraw, so a click on another cell lands).
+  const shown = [...cell.childNodes];
+  const restore = () => {
+    cell.style.width = '';
+    cell.style.maxWidth = '';
+    cell.replaceChildren(...shown);
+  };
+  // The cell keeps its size while it is changed (0.42.2): the table doesn't jump about.
+  if (cell.tagName === 'TD') {
+    const width = cell.getBoundingClientRect().width;
+    if (width) { cell.style.width = `${width}px`; cell.style.maxWidth = `${width}px`; }
+  }
   const choices = ctx.choices(id);
-  if (type === 'choice' || (type === 'text' && choices.length && choices.length <= 30 && ctx.types[name] === 'choice')) {
+  const now = displayValue(current);
+  const picked = type === 'choice' || (type === 'text' && pickFrom(name, choices, ctx));
+  let input;
+  if (picked) {
+    // A status-like property is picked from a list that opens at once (0.42.2), with every value
+    // the base uses; "Other…" types a new one.
     input = el('select', 'slate-base-editor');
     const options = ['', ...choices];
-    const now = displayValue(current);
     if (now && !options.includes(now)) options.push(now);
     for (const o of options) { const opt = el('option', '', o || '—'); opt.value = o; input.append(opt); }
+    const other = el('option', '', 'Other…');
+    other.value = OTHER;
+    input.append(other);
     input.value = now;
   } else {
-    input = el('input', 'slate-base-editor');
-    if (type === 'date') {
-      input.type = current instanceof BaseDate && current.hasTime ? 'datetime-local' : 'date';
-      input.value = current instanceof BaseDate ? (current.hasTime ? current.toString().replace(' ', 'T') : current.toString()) : displayValue(current);
-    } else if (type === 'number') {
-      input.type = 'number';
-      input.step = 'any';
-      input.value = displayValue(current);
-    } else {
-      input.type = 'text';
-      input.value = displayValue(current);
-      if (choices.length) {
-        const listId = `slate-base-edit-${Math.random().toString(36).slice(2)}`;
-        const values = el('datalist');
-        values.id = listId;
-        for (const c of choices.slice(0, 100)) { const o = el('option'); o.value = c; values.append(o); }
-        input.setAttribute('list', listId);
-        cell.append(values);
-      }
-    }
+    input = textEditor(type, current, choices, cell);
   }
   input.setAttribute('aria-label', `${name} of ${scope.file.basename}`);
   const before = input.value;
   let done = false;
   const finish = keep => {
     if (done) return;
+    if (input.tagName === 'SELECT' && input.value === OTHER) {
+      // Typing a value the list doesn't have.
+      done = true;
+      const typed = textEditor('text', '', [], cell);
+      typed.setAttribute('aria-label', input.getAttribute('aria-label'));
+      input.replaceWith(typed);
+      typed.focus();
+      const end = save => {
+        if (done === 'ended') return;
+        done = 'ended';
+        if (!save || !typed.value.trim() || typed.value === before) { restore(); return; }
+        void ctx.setProperty(scope, id, typed.value.trim());
+      };
+      typed.addEventListener('keydown', event => {
+        if (event.key === 'Enter') { event.preventDefault(); end(true); }
+        if (event.key === 'Escape') { event.preventDefault(); end(false); }
+      });
+      typed.addEventListener('blur', () => end(true));
+      return;
+    }
     done = true;
-    if (!keep || input.value === before) { ctx.redraw(); return; }
+    if (!keep || input.value === before) { restore(); return; }
     let value = input.value;
     if (type === 'list') value = value.split(',').map(s => s.trim()).filter(Boolean);
     else if (type === 'number') value = value.trim() === '' ? '' : Number(value);
@@ -864,10 +957,54 @@ export function editCell(ctx, cell, id, scope) {
     if (event.key === 'Enter') { event.preventDefault(); finish(true); }
     if (event.key === 'Escape') { event.preventDefault(); finish(false); }
   });
-  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('blur', () => { if (input.isConnected) finish(true); });
   if (input.tagName === 'SELECT') input.addEventListener('change', () => finish(true));
   cell.replaceChildren(input, ...cell.querySelectorAll('datalist'));
   input.focus();
+  // What is there is selected, so typing replaces it (0.42.2); a list opens at once.
+  if (input.tagName === 'INPUT' && ['text', 'number', 'search'].includes(input.type)) input.select();
+  if (input.tagName === 'SELECT' || input.type === 'date' || input.type === 'datetime-local') {
+    try { input.showPicker?.(); } catch { /* not from a click, or the browser can't */ }
+  }
+}
+
+const OTHER = '\u0000other';
+
+// Names that are nearly always picked from a few values.
+const STATUS_LIKE = /^(status|state|stage|phase|priority|category|kind|type|level|outcome|result)$/i;
+
+/** Whether a text property is picked from a list: a status-like name, or few values used often. */
+function pickFrom(name, choices, ctx) {
+  if (!choices.length || choices.length > 30) return false;
+  if (ctx.types[name] === 'choice' || STATUS_LIKE.test(name)) return true;
+  const used = choices.used || 0;
+  return choices.length <= 12 && used >= choices.length * 2;
+}
+
+/** A box to type a value in, with the values the base uses offered as it is typed. */
+function textEditor(type, current, choices, cell) {
+  const input = el('input', 'slate-base-editor');
+  input.size = 1;
+  if (type === 'date') {
+    input.type = current instanceof BaseDate && current.hasTime ? 'datetime-local' : 'date';
+    input.value = current instanceof BaseDate ? (current.hasTime ? current.toString().replace(' ', 'T') : current.toString()) : displayValue(current);
+  } else if (type === 'number') {
+    input.type = 'number';
+    input.step = 'any';
+    input.value = displayValue(current);
+  } else {
+    input.type = 'text';
+    input.value = displayValue(current);
+    if (choices.length) {
+      const listId = `slate-base-edit-${Math.random().toString(36).slice(2)}`;
+      const values = el('datalist');
+      values.id = listId;
+      for (const c of choices.slice(0, 100)) { const o = el('option'); o.value = c; values.append(o); }
+      input.setAttribute('list', listId);
+      cell.append(values);
+    }
+  }
+  return input;
 }
 
 function typeForCell(ctx, id, value) {

@@ -76,7 +76,7 @@ try {
       persist: false, persistSettings: false, workspaceMode: 'preview', showReadyToast: false, interactiveTasks: true,
     });
   });
-  assert.equal(await page.evaluate(() => window.editor.version), '0.42.1');
+  assert.equal(await page.evaluate(() => window.editor.version), '0.42.2');
 
   const pane = '#previewPane';
   async function render(markdown, mode = 'preview') {

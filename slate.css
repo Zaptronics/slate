@@ -1924,7 +1924,7 @@
 
 /* Bases (0.41.0, Obsidian release J) and Kanban boards (release K). */
 .slate-editor-host .slate-base{ margin: .6em 0; position: relative; font-family: var(--font-ui); }
-.slate-editor-host .slate-base-view{ display: grid; gap: 8px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px 6px; background: var(--panel, transparent); }
+.slate-editor-host .slate-base-view{ display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px 6px; background: var(--panel, transparent); }
 .slate-editor-host .slate-base-tabs{ display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
 .slate-editor-host .slate-base-tab{ font: inherit; font-size: .9em; padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; }
 .slate-editor-host .slate-base-tab:hover{ background: var(--panel-hover, rgba(0,0,0,.04)); color: var(--text); }
@@ -1965,7 +1965,7 @@
 .slate-editor-host .slate-base-tick.is-on{ color: var(--accent); }
 .slate-editor-host .slate-base :is(td, span).is-editable{ cursor: text; }
 .slate-editor-host .slate-base :is(td, span).is-editable:hover{ outline: 1px dashed var(--border); outline-offset: -2px; }
-.slate-editor-host .slate-base-editor{ font: inherit; width: 100%; min-width: 6em; box-sizing: border-box; padding: 2px 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--panel, transparent); color: inherit; }
+.slate-editor-host .slate-base-editor{ font: inherit; width: 100%; min-width: 0; margin: -3px 0; box-sizing: border-box; padding: 2px 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--panel, transparent); color: inherit; }
 .slate-editor-host .slate-base-group-title{ margin: .4em 0 .2em; font-size: .95em; }
 .slate-editor-host .slate-base-cards{ display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .slate-editor-host .slate-base-card{ border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--panel, transparent); display: grid; gap: 3px; font-size: .9em; min-width: 0; }
@@ -1999,6 +1999,9 @@
 .slate-editor-host .slate-base-embed{ margin: .6em 0; }
 .slate-editor-host :is(.slate-canvas-embed-title, .slate-base-embed-title, .slate-drawing-embed-title){ font-size: .85em; margin-bottom: 4px; }
 .slate-editor-host :is(.slate-canvas-embed-content, .slate-drawing-embed-content){ position: relative; height: 420px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; resize: vertical; }
+/* A drawing's box is tall enough (0.42.2) for Excalidraw's desktop layout: below 500px high it
+   switches to its phone layout, with the menu in a bar along the bottom. */
+.slate-editor-host .slate-drawing-embed-content{ height: 520px; }
 .slate-editor-host .slate-canvas-embed.is-link-only .slate-canvas-embed-content,
 .slate-editor-host .slate-drawing-embed.is-link-only .slate-drawing-embed-content,
 .slate-editor-host .slate-base-embed.is-link-only .slate-base-embed-content{ display: none; }

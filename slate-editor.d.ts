@@ -269,6 +269,12 @@ export interface SlateCardHost {
    */
   pictureUrl?(name: string, note: string): string;
   /**
+   * Whether notes may be changed here now (0.42.2): false while the host is only reading (a website's
+   * reading mode). Bases then change no notes, add none, move no cards, and keep view changes only
+   * until the page is opened again. Asked at each paint; call bases.repaint after it changes.
+   */
+  canWrite?(): boolean;
+  /**
    * The open note is a template (its front matter has a properties: block): "Use for a Folder…"
    * in its Template fields panel (0.37.0) asks the host to make it a folder's template, usually by
    * asking which folder. Without it the button isn't shown.
@@ -702,6 +708,8 @@ export interface SlateBases {
   /** Register (or replace) a view type, such as 'calendar'; a base's `type: calendar` view then draws with it. */
   registerView(type: string, view: SlateBaseViewType): void;
   viewTypes(): Array<{ type: string; label: string }>;
+  /** Paints the bases under `root` again (0.42.2), after the host's canWrite() changed. */
+  repaint(root: Element): void;
   BaseDate: new (ms: number, hasTime?: boolean) => SlateBaseDate;
   parseDate(text: string): SlateBaseDate | null;
 }

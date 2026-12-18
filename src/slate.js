@@ -8,7 +8,7 @@ import { QUERY_SHOWS, cardColumns, cardContext, conditionsHold, formatNumber, gr
 import { propertyRows, readProperties, setProperties, templateProperties, typedValue, inferPropertyType, PROPERTY_TYPES, hasTemplateBlock, setTemplateProperties, readingProperties } from './properties.js';
 import { closesFence, fenceEnd, openFence, replaceCodeSpans, unindentFenced } from './fences.js';
 import { slideAt, splitSlides } from './slides.js';
-import { drawBase as drawBaseView, refreshBase, registerBaseView, baseViewTypes } from './base-view.js';
+import { drawBase as drawBaseView, refreshBase, registerBaseView, baseViewTypes, repaintBases } from './base-view.js';
 import { BaseDate, parseDate } from './base-expr.js';
 import './base-kanban.js';
 import { askedFields, checkAnswers, defaultAnswer, flowHidden, hiddenLines, isFormTemplate, localToday, parseForm, fillMarkdown, photoLimit, sectionHidden, showIfText, splitFrontMatter } from './forms.js';
@@ -25,7 +25,7 @@ import {
   // Where slate.js was loaded from, to find mermaid/ next to it.
   const SCRIPT_URL = document.currentScript?.src || '';
 
-  const APP_VERSION = '0.42.1';
+  const APP_VERSION = '0.42.2';
   /** The Copy button on code blocks (0.25.0, see copyCodeBlock). */
   const COPY_BUTTON = '<button type="button" class="slate-code-copy" title="Copy" aria-label="Copy to the clipboard" contenteditable="false">'
     + '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h8"></path></svg>'
@@ -248,7 +248,7 @@ import {
   // Note properties (0.36.0) for hosts: read and change a note's front matter as Slate does.
   facade.properties = Object.freeze({ read: readProperties, set: setProperties, rows: propertyRows, templateProperties, setTemplate: setTemplateProperties, isTemplate: hasTemplateBlock, typedValue, inferType: inferPropertyType, types: PROPERTY_TYPES });
   // Base views (0.41.0) for hosts: add a view type (calendar, timeline...) drawn by the host's own code.
-  facade.bases = Object.freeze({ registerView: registerBaseView, viewTypes: baseViewTypes, BaseDate, parseDate });
+  facade.bases = Object.freeze({ registerView: registerBaseView, viewTypes: baseViewTypes, repaint: repaintBases, BaseDate, parseDate });
   window.SlateMarkdownEditor = facade;
 
   if (document.readyState === 'loading') {
@@ -2629,7 +2629,13 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       title: element.dataset.baseTitle || '',
       host: state.cardHost,
       root: baseRoot(),
-      save: baseSaver(element),
+      // Asked at each change (0.42.2), so switching between reading and editing is followed.
+      save: text => {
+        const saver = baseSaver(element);
+        if (!saver) throw new Error('Turn editing on to change this base.');
+        return saver(text);
+      },
+      canWrite: () => !state.readOnly && baseSaver(element) !== null,
       openFile: openCardFile,
       toast: showToast,
       typedValue,
@@ -3883,7 +3889,9 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       // A board or a base (0.39.0): the host draws a board (wikiHost.canvas); a base is read
       // (wikiHost.read) and drawn as its cards. Without the host, a link to the file.
       // |300 sets a board's height (300x200: the height is 200).
-      const boardHeight = embed.kind !== 'base' ? Math.min(embed.height || embed.width || 0, 2000) : 0;
+      // A drawing is at least 500px high (0.42.2): lower, Excalidraw switches to its phone layout.
+      const asked = embed.kind !== 'base' ? Math.min(embed.height || embed.width || 0, 2000) : 0;
+      const boardHeight = embed.kind === 'drawing' && asked ? Math.max(asked, 500) : asked;
       return `<div class="slate-wiki-embed slate-${embed.kind}-embed" data-embed-kind="${embed.kind}" data-note-name="${name}">`
         + `<div class="slate-${embed.kind}-embed-title">${wikiLinkHtml(embed, escapeHtml(embed.caption || embed.name))}</div>`
         + `<div class="slate-${embed.kind}-embed-content"${boardHeight ? ` style="height:${boardHeight}px"` : ''}></div></div>`;
@@ -5827,6 +5835,8 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     }
 
     updateWorkspaceModeControls();
+    // Bases drawn already follow the switch (0.42.2): reading can't change notes or save views.
+    if (mountHost) repaintBases(mountHost);
     return getWorkspaceMode();
   }
 

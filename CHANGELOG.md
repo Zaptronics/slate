@@ -1,11 +1,22 @@
 # Changelog
 
+## 0.42.2 - Bases follow reading mode; fixes from Dave's 0.96.135 test (2026-12-18)
+
+Slate Viewer 0.101.2 / Collumii 0.96.136 take it, with Metatrash 0.145.1 (unchanged). Tier: Core. Dave's notes from testing Collumii 0.96.135 on testserver.
+
+- **Reading mode** (`src/base-view.js`, `src/slate.js`): a base asks whether it may change things at each paint: the card host's new `canWrite()` and, for a base in a note, whether the note is read only. While reading, no cell can be changed, no note added, no card moved, and a sort, filter or view change lasts until the page is opened again (no more red "Turn editing on to change this base" for each click). `setReadOnly` repaints the bases drawn; hosts call the new `bases.repaint(root)` after their own `canWrite()` changes. The view gets the `is-reading` class.
+- **Cell editing** (`src/base-view.js`): the cell keeps its width while it is changed (the table no longer jumps), what is in it is selected so typing replaces it, and a status-like property (status, priority, stage, category..., a template choice, or few values used often) is picked from a list that opens at once, holding every value the view's notes use and "Other…" to type a new one. Before, a typed box offered only the values matching what was in it ("Done" offered Done and done). A value left unchanged puts the cell back without redrawing the view. The choices come from the notes the view shows, not every note the host read for the base.
+- **Kanban** (`src/base-kanban.js`): a card stays where it is dropped (also within its column): the view keeps the order as `cardOrder` (note paths), written into the base when it can be saved. Columns no longer take values from notes outside the view.
+- **Width** (`src/base-view.js`, `slate.css`): a view wider than the text (a board of many columns) widens its box into the page's margins, up to the page's width, then scrolls inside the box; before, the board spilled out of its box. Host views call `ctx.fitWidth()` after drawing late.
+- **Drawings** (`src/slate.js`, `slate.css`): a drawing embed is at least 500px high (default 520px): lower, Excalidraw switches to its phone layout, with its menu in a bar along the bottom and no zoom buttons.
+- `slate-editor.d.ts`: `SlateCardHost.canWrite`, `SlateBases.repaint`. Tests: `test/bases-check.mjs` adds the status list, the selected value, a card dropped within its column, and reading mode. `APP_VERSION` 0.42.2. Claude ran every check in `test/` (24); all passed. See docs/release-0.42.2.md.
+
 ## 0.42.1 - Links in base cells (2026-12-18)
 
 Slate Viewer 0.101.1 / Collumii 0.96.135 take it, with Metatrash 0.145.1.
 
 - **Links in base cells** (`src/base-view.js`): a property that is one `[[link]]` (or a list of them), as Obsidian writes `client: "[[Acme]]"`, shows as the note's name (or the link's alias) and opens the note: a note the base loaded by its path, any other as a wiki link for the host. Before, the cell showed the raw `[[...]]` text. Found while making samples for Collumii 0.96.134's checks.
-- `APP_VERSION` 0.42.1. Claude ran every check in `test/` (24); all passed. See docs/release-0.42.1.md.
+- `APP_VERSION` 0.42.1. Claude ran every check in `test/` (24); all passed. See docs/released/release-0.42.1.md.
 
 ## 0.42.0 - Excalidraw drawings in notes, links between notes in bases (2026-12-17)
 
