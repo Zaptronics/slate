@@ -1,4 +1,4 @@
-# Slate Markdown Editor Components — 0.33.0
+# Slate Markdown Editor Components — 0.42.2
 
 This project is the reusable Slate Markdown editor extracted from the current Wire integration.
 
@@ -8,7 +8,7 @@ Edit and Source are one [CodeMirror 6](https://codemirror.net/) editor: Source s
 
 ## What is included
 
-- `slate.js` — complete Slate 0.33.0 editor/component, built from `src/` (don't edit it by hand).
+- `slate.js` — complete Slate editor/component (0.42.2), built from `src/` (don't edit it by hand).
 - `src/slate.js` — the editor source; `src/source-editor.js` — the CodeMirror editor behind Edit and Source; `src/live-preview.js` — Edit mode's Live Preview drawing; `src/changes.js` — the block and word comparison behind Show Changes; `src/forms.js` — form templates: fields, answer checks and fill mode's text.
 - `slate.css` — generic scoped component styling.
 - `mermaid/` — [Mermaid](https://mermaid.js.org/) for diagrams, built from `src/mermaid-entry.js`: `mermaid.js` plus a chunk per diagram type. Hosts copy the folder next to `slate.js`; it is loaded only when a document has a diagram (see **Diagrams**).
@@ -215,6 +215,17 @@ A ```` ```base ```` block in a note, a `.base` file the host draws with `renderI
 - **Kanban** (`src/base-kanban.js`, SortableJS 1.15.7, MIT): `type: kanban`, `groupBy` names the property whose values are the columns; `columns: [To do, Doing, Done]` keeps their order (then the template's choices, then the values in use; notes without one in "No status"); `swimlanes: note.assignee` adds rows. Dragging a card to another column (or lane) sets that property through `setProperties` (a list property swaps the one value); dragging a column head reorders the columns; "+ Add column" and "+ New" in a column. Works with a mouse, pen or finger.
 - **Links between notes** (0.42.0): `file("Acme")`, `file(note.client)` and `client.asFile()` find a linked note among the rows the base loaded (by name, then by path; `[[Name|alias]]` and `#heading` are ignored), so `client.asFile().properties.region` reads its property. `file.backlinks` lists the notes whose properties link to this one (`file.backlinks.map(value.properties.hours).sum()`), `file.links` the links in its own properties. Only notes in the base's source are known; a link to another note is empty.
 - **Views a host adds** (0.41.0): `SlateMarkdownEditor.bases.registerView(type, { label, draw(body, ctx) })`. Slate Viewer adds `calendar`, `tasks`, `timeline`, `gantt` and `chart` this way.
+
+### Live editing, slides, properties while reading, themes (0.32.0 to 0.42.2)
+
+- **Live editing** (0.32.0): `startCollab({ text, version, clientID })`, `getSendableUpdates()`, `receiveUpdates(updates)`, `setRemoteCursors(cursors)`, `stopCollab()` and `isCollab()` (CodeMirror's collab protocol); the host carries the changes to and from its authority (Metatrash's live documents).
+- **Slides** (0.39.0): `present({ slide?, line? })` shows the note over the whole window, a slide per `---` line with a blank line before it; `slate:present` fires as it opens, moves and ends.
+- **Properties while reading** (0.39.0): Preview shows the front matter as a read-only Properties box at the top; `show-properties: open | collapsed | hidden` per note (`src/properties.js`).
+- **Theme variables** (0.40.0, Edit too since 0.40.1): fonts, text size, line length, line spacing and paragraph spacing come from CSS variables a host sets (Slate Viewer's Your Own Theme).
+- **Outside pictures and videos** (0.37.1): pictures, videos and players from another site show a button and load only after a click.
+- **Reading mode and bases** (0.42.2): a base asks the card host's `canWrite()` at each paint; while reading it changes no notes. (Changing data without editing the page is planned next: `canWrite()` will mean data, and a new `canEditPage()` the page.)
+
+The [CHANGELOG](CHANGELOG.md) has every release; the newest release guide is in `docs/`, older ones in `docs/released/`.
 
 ### Drawings (0.42.0)
 
@@ -668,16 +679,15 @@ This is intentional: host applications mount one component rather than recreatin
 
 These three projects are parts of one whole, kept in sibling folders:
 
-- **Metatrash** (`metatrash.com - 2026`) is the service: shared spaces of text files backed by Git,
+- **Metatrash** (`metatrash`) is the service: shared spaces of text files backed by Git,
   reached over MCP and REST, plus `mtsync`, which syncs a space with a local folder.
 - **Slate** (`Slate`) is the Markdown editor component. Slate Viewer and other hosts embed its
   built `slate.js` and `slate.css`; fix editor bugs here, not in a host's copy.
-- **Slate Viewer** (`Slate_Viewer`) is the desktop app. It vendors Slate in `public/slate/`. For now it
-  is a handy Markdown editor that can also open Metatrash spaces (through `mtsync`). Over time it
-  becomes the desktop companion for managing Metatrash spaces, and those features come later.
+- **Slate Viewer** (`Slate_Viewer`) is the app: a desktop app that opens local folders and Metatrash
+  spaces (through `mtsync`), and the same app built for the web, which is Metatrash's website. It
+  vendors Slate in `public/slate/` (with `mermaid/`, `charts/` and `maths/`).
 
-Metatrash's website embeds Slate too, read-only (Slate 0.19.5 since Metatrash 0.57.5), in
-`internal/service/web/`; copy `slate.js`, `slate.css` and `mermaid/` there to update it.
+Collumii, the hosted service, builds its own Slate edition (`src/edition.js` swapped at build time).
 
 ## Relationship to Wire
 
