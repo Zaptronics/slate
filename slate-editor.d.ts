@@ -269,11 +269,21 @@ export interface SlateCardHost {
    */
   pictureUrl?(name: string, note: string): string;
   /**
-   * Whether notes may be changed here now (0.42.2): false while the host is only reading (a website's
-   * reading mode). Bases then change no notes, add none, move no cards, and keep view changes only
-   * until the page is opened again. Asked at each paint; call bases.repaint after it changes.
+   * Whether notes may be changed here now (0.42.2): false while the host is only reading. Bases then
+   * change no notes, add none, move no cards, and keep view changes only until the page is opened
+   * again. Asked at each paint; call bases.repaint after it changes. Since 0.43.0 this is about data
+   * only: see canEditPage for the base itself.
    */
   canWrite?(): boolean;
+  /**
+   * Whether the page itself may be changed now (0.43.0): a base's views, columns, filters and card
+   * order are saved into the base only when this says yes. canWrite() is about notes (data), which a
+   * website may allow while reading: someone who may change data but not the page, or an editor
+   * with Editing off, ticks, picks a status and moves cards, and view changes last until the page is
+   * opened again. Without it a base is saved whenever canWrite() allows. Call bases.repaint after
+   * it changes.
+   */
+  canEditPage?(): boolean;
   /**
    * The open note is a template (its front matter has a properties: block): "Use for a Folder…"
    * in its Template fields panel (0.37.0) asks the host to make it a folder's template, usually by

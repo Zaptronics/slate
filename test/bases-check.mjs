@@ -247,6 +247,9 @@ try {
       async properties() { return { declared: [{ name: 'status', type: 'choice', options: ['To do', 'Doing', 'Done'] }], used: [] }; },
       async setProperties(file, set, remove) { window.changes.push({ file, set, remove }); const row = window.rows.find(r => r.file === file); Object.assign(row.values, set); },
       async createNote(folder, name, properties) { window.created.push({ folder, name, properties }); return `${folder}${name}.md`; },
+      // Data and the page apart (0.43.0): undefined leaves both to the editor.
+      canWrite() { return window.hostData === undefined ? true : window.hostData; },
+      canEditPage() { return window.hostPage === undefined ? true : window.hostPage; },
       open(file) { window.opened = file; },
     });
     window.editor.setWikiHost({
@@ -391,7 +394,7 @@ try {
   assert.ok(hosted.types.includes('calendar'));
   // Reading (0.42.2): no cell can be changed, no note added, and a change to the view isn't saved.
   await show(['# Jobs', '', '```base', jobs.trimEnd(), '```', ''].join('\n'));
-  await page.evaluate(() => window.editor.setReadOnly(true));
+  await page.evaluate(() => { window.hostData = false; window.editor.setReadOnly(true); });
   await page.waitForTimeout(500);
   await page.click(`${pane} .slate-base-tab:has-text("All jobs")`);
   await page.waitForTimeout(400);
@@ -405,6 +408,32 @@ try {
   await page.click(`${pane} thead th:nth-child(2) button`);
   await page.waitForTimeout(400);
   assert.equal(await page.evaluate(() => window.editor.getMarkdown()), before, 'reading: a sort isn\'t written');
+  // Changing data while reading (0.43.0): a host that lets this person change notes but not the
+  // page: cells change and notes can be added, a sort still isn't written into the base.
+  await page.evaluate(() => { window.hostData = true; window.hostPage = false; window.SlateMarkdownEditor.bases.repaint(document); });
+  await page.waitForTimeout(400);
+  const dataOnly = await page.evaluate(pane => ({
+    editable: document.querySelectorAll(`${pane} .is-editable`).length > 0,
+    add: document.querySelectorAll(`${pane} .slate-base-new`).length > 0,
+    reading: document.querySelectorAll(`${pane} .slate-base-view.is-reading`).length,
+  }), pane);
+  assert.deepEqual(dataOnly, { editable: true, add: true, reading: 0 }, 'data only: cells and new notes, while reading');
+  await page.click(`${pane} thead th:nth-child(3) button`);
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.editor.getMarkdown()), before, 'data only: a sort isn\'t written');
+  // Editing on with a host that says no to the page (someone who changes data only): still not written.
+  await page.evaluate(() => window.editor.setReadOnly(false));
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.editor.setWorkspaceMode('preview'));
+  await page.waitForTimeout(800);
+  await page.click(`${pane} thead th:nth-child(2) button`);
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.editor.getMarkdown()), before, 'data only, editing: a sort isn\'t written');
+  // The host saying no to data: nothing to change, even with the note editable.
+  await page.evaluate(() => { window.hostData = false; window.SlateMarkdownEditor.bases.repaint(document); });
+  await page.waitForTimeout(400);
+  assert.equal(await page.locator(`${pane} .is-editable`).count(), 0, 'no data: nothing to change');
+  await page.evaluate(() => { window.hostData = undefined; window.hostPage = undefined; });
   await page.evaluate(() => window.editor.setReadOnly(false));
   await page.waitForTimeout(500);
   await page.evaluate(() => window.editor.setWorkspaceMode('preview'));
@@ -412,7 +441,7 @@ try {
   assert.ok(await page.locator(`${pane} .is-editable`).count() > 0, 'editing again: cells can be changed');
 
   assert.deepEqual(errors, [], 'no page errors');
-  console.log('Bases check passed: the model (filters, formulas, sorting, grouping, summaries, writing back), tabs, table edits, filters, the Kanban board (and where cards are dropped), embeds (bases, boards, drawings), reading mode.');
+  console.log('Bases check passed: the model (filters, formulas, sorting, grouping, summaries, writing back), tabs, table edits, filters, the Kanban board (and where cards are dropped), embeds (bases, boards, drawings), reading mode, changing data without changing the page.');
 } finally {
   await browser?.close();
   rmSync(directory, { recursive: true, force: true });

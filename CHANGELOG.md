@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.43.0 - Changing data without changing the page (2026-12-20)
+
+Slate Viewer 0.102.0 / Collumii 0.96.139 take it, with Metatrash 0.148.0. Tier: Core. Dave's decision of 2026-12-19: changing data (tick, drag, pick a status) is apart from changing the page (note text, forms, lens and base setup).
+
+- **Data and the page** (`src/base-view.js`, `src/slate.js`): `cardHost.canWrite()` is about notes only: whether cells change, notes are added and cards move. The new optional `cardHost.canEditPage()` decides whether a change to the base itself (a sort, a filter, a column, a summary, a card's place within its column, a new column) is written into the base; when it says no, the change lasts until the page is opened again, with the reading hint. A host that has `canWrite()` decides about notes even while the note is read only (a website's reading mode); without it a read-only note changes nothing, as before. A base embedded where it can't be saved can now still change notes.
+- `slate-editor.d.ts`: `SlateCardHost.canEditPage`. Tests: `test/bases-check.mjs` adds changing data while reading, a sort not written when the host says no to the page (reading and editing), and nothing to change when the host says no to data. `APP_VERSION` 0.43.0. See docs/release-0.43.0.md.
+
 ## 0.42.2 - Bases follow reading mode; fixes from Dave's 0.96.135 test (2026-12-18)
 
 Slate Viewer 0.101.2 / Collumii 0.96.136 take it, with Metatrash 0.145.1 (unchanged). Tier: Core. Dave's notes from testing Collumii 0.96.135 on testserver.

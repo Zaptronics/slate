@@ -165,6 +165,20 @@ function writable(state) {
   return true;
 }
 
+/**
+ * Whether the base itself may be saved now (0.43.0): what it shows, its columns, filters and card
+ * order. That is the page, which only editors change with Editing on; changing notes (writable) is
+ * data, which a website allows while reading too. The host's canEditPage() decides; a host
+ * without one saves whenever it may write.
+ */
+function pageEditable(state) {
+  if (!writable(state)) return false;
+  const { options } = state;
+  if (typeof options.canEditPage === 'function' && options.canEditPage() === false) return false;
+  if (typeof options.host?.canEditPage === 'function' && options.host.canEditPage() === false) return false;
+  return true;
+}
+
 /** Paints every base under `root` again (the editor switched between reading and editing). */
 export function repaintBases(root) {
   for (const element of root?.querySelectorAll?.('.slate-base-view') ?? []) {
@@ -177,7 +191,7 @@ function paint(element, state, message = '', isError = false, keepTop = false) {
   const { base, look, options } = state;
   const view = base.views[look.tab];
   const canWrite = writable(state);
-  const canSave = typeof options.save === 'function' && canWrite;
+  const canSave = typeof options.save === 'function' && pageEditable(state);
   element.classList.toggle('is-reading', !canWrite);
   const parts = [];
   // Typing in the search box redraws only the notes, so the box keeps its focus.
@@ -386,7 +400,7 @@ async function saveView(element, state, change) {
   if (!again.error) state.base = again;
   paint(element, state);
   await refresh(element, state);
-  if (typeof options.save === 'function' && writable(state)) {
+  if (typeof options.save === 'function' && pageEditable(state)) {
     try {
       await options.save(text);
     } catch (error) {
@@ -526,7 +540,7 @@ function toolbar(element, state, canSave) {
     }, 'A new note in this base');
     bar.append(add);
   }
-  if (!canSave) bar.title = writable(state) ? 'Changes to the view last until the page is opened again: this base can’t be saved here.' : 'Reading: changes to the view last until the page is opened again. Turn editing on to keep them.';
+  if (!canSave) bar.title = typeof state.options.save === 'function' || !writable(state) ? 'Reading: changes to the view last until the page is opened again. Turn editing on to keep them.' : 'Changes to the view last until the page is opened again: this base can’t be saved here.';
   return bar;
 }
 
@@ -618,7 +632,7 @@ function panelFor(element, state, which, canSave) {
   } else if (which === 'properties') {
     propertiesPanel(panel, state, view, save);
   }
-  if (!canSave) panel.append(el('p', 'slate-base-hint', writable(state) ? 'This base can’t be saved here, so changes last until it is opened again.' : 'Reading: changes last until it is opened again. Turn editing on to keep them.'));
+  if (!canSave) panel.append(el('p', 'slate-base-hint', typeof state.options.save === 'function' || !writable(state) ? 'Reading: changes last until it is opened again. Turn editing on to keep them.' : 'This base can’t be saved here, so changes last until it is opened again.'));
   return panel;
 }
 
