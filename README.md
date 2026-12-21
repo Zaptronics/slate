@@ -1,4 +1,4 @@
-# Slate Markdown Editor Components — 0.42.2
+# Slate Markdown Editor Components — 0.43.0
 
 This project is the reusable Slate Markdown editor extracted from the current Wire integration.
 
@@ -8,7 +8,7 @@ Edit and Source are one [CodeMirror 6](https://codemirror.net/) editor: Source s
 
 ## What is included
 
-- `slate.js` — complete Slate editor/component (0.42.2), built from `src/` (don't edit it by hand).
+- `slate.js` — complete Slate editor/component (0.43.0), built from `src/` (don't edit it by hand).
 - `src/slate.js` — the editor source; `src/source-editor.js` — the CodeMirror editor behind Edit and Source; `src/live-preview.js` — Edit mode's Live Preview drawing; `src/changes.js` — the block and word comparison behind Show Changes; `src/forms.js` — form templates: fields, answer checks and fill mode's text.
 - `slate.css` — generic scoped component styling.
 - `mermaid/` — [Mermaid](https://mermaid.js.org/) for diagrams, built from `src/mermaid-entry.js`: `mermaid.js` plus a chunk per diagram type. Hosts copy the folder next to `slate.js`; it is loaded only when a document has a diagram (see **Diagrams**).
@@ -216,14 +216,14 @@ A ```` ```base ```` block in a note, a `.base` file the host draws with `renderI
 - **Links between notes** (0.42.0): `file("Acme")`, `file(note.client)` and `client.asFile()` find a linked note among the rows the base loaded (by name, then by path; `[[Name|alias]]` and `#heading` are ignored), so `client.asFile().properties.region` reads its property. `file.backlinks` lists the notes whose properties link to this one (`file.backlinks.map(value.properties.hours).sum()`), `file.links` the links in its own properties. Only notes in the base's source are known; a link to another note is empty.
 - **Views a host adds** (0.41.0): `SlateMarkdownEditor.bases.registerView(type, { label, draw(body, ctx) })`. Slate Viewer adds `calendar`, `tasks`, `timeline`, `gantt` and `chart` this way.
 
-### Live editing, slides, properties while reading, themes (0.32.0 to 0.42.2)
+### Live editing, slides, properties while reading, themes (0.32.0 to 0.43.0)
 
 - **Live editing** (0.32.0): `startCollab({ text, version, clientID })`, `getSendableUpdates()`, `receiveUpdates(updates)`, `setRemoteCursors(cursors)`, `stopCollab()` and `isCollab()` (CodeMirror's collab protocol); the host carries the changes to and from its authority (Metatrash's live documents).
 - **Slides** (0.39.0): `present({ slide?, line? })` shows the note over the whole window, a slide per `---` line with a blank line before it; `slate:present` fires as it opens, moves and ends.
 - **Properties while reading** (0.39.0): Preview shows the front matter as a read-only Properties box at the top; `show-properties: open | collapsed | hidden` per note (`src/properties.js`).
 - **Theme variables** (0.40.0, Edit too since 0.40.1): fonts, text size, line length, line spacing and paragraph spacing come from CSS variables a host sets (Slate Viewer's Your Own Theme).
 - **Outside pictures and videos** (0.37.1): pictures, videos and players from another site show a button and load only after a click.
-- **Reading mode and bases** (0.42.2): a base asks the card host's `canWrite()` at each paint; while reading it changes no notes. (Changing data without editing the page is planned next: `canWrite()` will mean data, and a new `canEditPage()` the page.)
+- **Changing data without changing the page** (0.43.0, after 0.42.2's reading-mode lock): the card host's `canWrite()` means "may change data" (tick, move a card, edit a property) and `canEditPage()` decides whether the base itself is saved; without it, sorts and view changes last until the page is drawn again, and Kanban order within a column isn't kept.
 
 The [CHANGELOG](CHANGELOG.md) has every release; the newest release guide is in `docs/`, older ones in `docs/released/`.
 
