@@ -108,7 +108,7 @@ async function refresh(element, state) {
   const host = options.host;
   const view = base.views[look.tab];
   if (!host || typeof host.query !== 'function') {
-    paint(element, state, 'This base shows its notes in Slate Viewer and on the website.');
+    paint(element, state, 'This lens shows its notes in Slate Viewer and on the website.');
     return;
   }
   const query = baseQuery(base, view, options.root || '/');
@@ -231,7 +231,7 @@ function paint(element, state, message = '', isError = false, keepTop = false) {
   const foot = el('div', 'slate-base-foot');
   const count = worked.shown === worked.total ? `${worked.total} ${worked.total === 1 ? 'note' : 'notes'}` : `${worked.shown} of ${worked.total} notes`;
   foot.append(el('span', 'slate-base-count', count));
-  if (worked.truncated) foot.append(el('span', 'slate-base-warning', ` · only the first ${state.rows.length} notes were read; narrow the base with a folder filter`));
+  if (worked.truncated) foot.append(el('span', 'slate-base-warning', ` · only the first ${state.rows.length} notes were read; narrow the lens with a folder filter`));
   if (view.type !== view.drawAs) foot.append(el('span', 'slate-base-warning', ` · a ${view.type} view shows here as a table`));
   parts.push(foot);
   replace(element, parts);
@@ -537,10 +537,10 @@ function toolbar(element, state, canSave) {
   if (typeof host?.createNote === 'function' && writable(state)) {
     const add = button('+ New note', 'slate-base-tool slate-base-new', () => {
       askName(add, name => createNote(element, state, view, name, {}));
-    }, 'A new note in this base');
+    }, 'A new note in this lens');
     bar.append(add);
   }
-  if (!canSave) bar.title = typeof state.options.save === 'function' || !writable(state) ? 'Reading: changes to the view last until the page is opened again. Turn editing on to keep them.' : 'Changes to the view last until the page is opened again: this base can’t be saved here.';
+  if (!canSave) bar.title = typeof state.options.save === 'function' || !writable(state) ? 'Reading: changes to the view last until the page is opened again. Turn editing on to keep them.' : 'Changes to the view last until the page is opened again: this lens can’t be saved here.';
   return bar;
 }
 
@@ -632,7 +632,7 @@ function panelFor(element, state, which, canSave) {
   } else if (which === 'properties') {
     propertiesPanel(panel, state, view, save);
   }
-  if (!canSave) panel.append(el('p', 'slate-base-hint', typeof state.options.save === 'function' || !writable(state) ? 'Reading: changes last until it is opened again. Turn editing on to keep them.' : 'This base can’t be saved here, so changes last until it is opened again.'));
+  if (!canSave) panel.append(el('p', 'slate-base-hint', typeof state.options.save === 'function' || !writable(state) ? 'Reading: changes last until it is opened again. Turn editing on to keep them.' : 'This lens can’t be saved here, so changes last until it is opened again.'));
   return panel;
 }
 
@@ -756,7 +756,7 @@ function filterPanel(panel, state, view, save) {
   );
   panel.append(adds);
   const top2 = state.base.filters;
-  if (top2) panel.append(el('p', 'slate-base-hint', `Every view of this base also keeps to: ${describeFilters(top2)}.`));
+  if (top2) panel.append(el('p', 'slate-base-hint', `Every view of this lens also keeps to: ${describeFilters(top2)}.`));
 }
 
 function describeFilters(f) {

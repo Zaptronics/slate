@@ -683,7 +683,7 @@ function callFunction(node, env) {
     }
     // A note by name, path or [[link]] among the rows the base loaded (0.42.0), or null.
     case 'file': return fileFor(values()[0], env);
-    default: throw new Error(`${name}() is not a function a base knows.`);
+    default: throw new Error(`${name}() is not a function a lens knows.`);
   }
 }
 
@@ -737,7 +737,7 @@ function fileMethod(file, name, args) {
     case 'hasProperty': return Object.hasOwn(file.properties, displayValue(args[0]));
     case 'hasLink': return false;
     case 'asLink': return file.basename;
-    default: throw new Error(`file.${name}() is not something a base knows.`);
+    default: throw new Error(`file.${name}() is not something a lens knows.`);
   }
 }
 

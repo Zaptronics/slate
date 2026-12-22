@@ -2501,7 +2501,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       const toggle = document.createElement('button');
       toggle.type = 'button';
       toggle.className = 'media-source-toggle card-source-toggle';
-      toggle.title = element.querySelector('.slate-base') ? 'Edit the base' : 'Edit the card';
+      toggle.title = element.querySelector('.slate-base') ? 'Edit the lens' : 'Edit the card';
       toggle.setAttribute('aria-label', toggle.title);
       element.querySelector('.slate-base, .slate-card')?.prepend(toggle);
       hydrateCards(element);
@@ -2610,7 +2610,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
    */
   function baseHtml(code, options = {}) {
     const text = Array.isArray(code) ? code.join('\n') : String(code ?? '');
-    return `<div class="slate-base" role="group" aria-label="Base" data-base-text="${escapeAttribute(text)}"${options.title ? ` data-base-title="${escapeAttribute(options.title)}"` : ''}${options.file ? ` data-base-file="${escapeAttribute(options.file)}"` : ''}><div class="slate-base-view"><div class="slate-card-pending">…</div></div></div>`;
+    return `<div class="slate-base" role="group" aria-label="Lens" data-base-text="${escapeAttribute(text)}"${options.title ? ` data-base-title="${escapeAttribute(options.title)}"` : ''}${options.file ? ` data-base-file="${escapeAttribute(options.file)}"` : ''}><div class="slate-base-view"><div class="slate-card-pending">…</div></div></div>`;
   }
 
   /** Draws the bases under `root` that haven't started. */
@@ -2632,7 +2632,7 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
       // Asked at each change (0.42.2), so switching between reading and editing is followed.
       save: text => {
         const saver = baseSaver(element);
-        if (!saver) throw new Error('Turn editing on to change this base.');
+        if (!saver) throw new Error('Turn editing on to change this lens.');
         return saver(text);
       },
       // Notes (data) and the base itself (the page) are asked apart (0.43.0): a host that says
@@ -2661,21 +2661,21 @@ Use \`- [>] !video[Required training](url)\` for a locked watch-completion task.
     if (state.readOnly || state.changes || state.fill || !el.markdownEditor?.replaceRangesAsInput) return null;
     return async next => {
       // Only a base in the open note itself (not one embedded from another note, or on a slide).
-      if (!mountHost?.contains(element) || element.closest('.slate-note-embed, .slate-slides') || state.readOnly) throw new Error('This base can’t be changed here.');
+      if (!mountHost?.contains(element) || element.closest('.slate-note-embed, .slate-slides') || state.readOnly) throw new Error('This lens can’t be changed here.');
       const body = next.replace(/\n$/, '') + '\n';
       const block = element.closest('.live-block');
       if (state.editorMode !== 'edit' && block && el.previewPane.contains(block)) {
         // Preview: the note is its blocks' sources; this block's base changes, then the note is kept.
         const source = block.dataset.source || '';
         const range = baseBlockRange(source, element.dataset.baseText || '');
-        if (!range) throw new Error('The base changed in the note meanwhile; open it again to change its views.');
+        if (!range) throw new Error('The lens changed in the note meanwhile; open it again to change its views.');
         block.dataset.source = source.slice(0, range.from) + body + source.slice(range.to);
         element.dataset.baseText = next;
         persistRenderedDocument();
         return;
       }
       const range = baseBlockRange(el.markdownEditor.value, element.dataset.baseText || '');
-      if (!range) throw new Error('The base changed in the note meanwhile; open it again to change its views.');
+      if (!range) throw new Error('The lens changed in the note meanwhile; open it again to change its views.');
       if (!el.markdownEditor.replaceRangesAsInput([[range.from, range.to, body]])) throw new Error('The note can’t be changed now.');
       element.dataset.baseText = next;
     };

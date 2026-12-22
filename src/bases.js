@@ -289,9 +289,9 @@ export function readBase(text, { title = '' } = {}) {
   try {
     yaml = String(text ?? '').trim() ? parseYaml(text) : {};
   } catch {
-    return { error: 'This base can’t be read.' };
+    return { error: 'This lens can’t be read.' };
   }
-  if (!yaml || typeof yaml !== 'object' || Array.isArray(yaml)) return { error: 'This base can’t be read: it should be a list of keys such as filters: and views:.' };
+  if (!yaml || typeof yaml !== 'object' || Array.isArray(yaml)) return { error: 'This lens can’t be read: it should be a list of keys such as filters: and views:.' };
   const formulas = {};
   if (yaml.formulas && typeof yaml.formulas === 'object' && !Array.isArray(yaml.formulas)) {
     for (const [name, value] of Object.entries(yaml.formulas)) formulas[name] = typeof value === 'string' ? value : JSON.stringify(value);
@@ -515,7 +515,7 @@ export function summarise(name, values, base) {
     case 'Unique': return new Set(filled.map(v => displayValue(v))).size;
     default: {
       const text = base?.summaries?.[name];
-      if (typeof text !== 'string') throw new Error(`${name} is not a summary this base has.`);
+      if (typeof text !== 'string') throw new Error(`${name} is not a summary this lens has.`);
       return evaluate(text, rowScope({ file: '', values: {} }), base, { values });
     }
   }

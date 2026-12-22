@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.43.1 - Lenses, not bases (2026-12-22)
+
+Slate Viewer 0.110.1 takes it, with Metatrash 0.152.1. Tier: Core. Dave's decision of 2026-12-22: Collumii calls every view of notes a lens and says "base" only about Obsidian.
+
+- **Wording** (`src/slate.js`, `src/base-view.js`, `src/bases.js`, `src/base-expr.js`): what Slate shows says "lens": the ✎ tooltip (Edit the lens), `aria-label="Lens"`, the reading and can't-save notes, the truncated-rows warning, the + New note tooltip, the Filter panel's line on the lens's own filters, and errors from unknown functions and summaries. The format is unchanged: Obsidian's `.base` YAML in `.base` files and ```` ```base ```` blocks. Code names (`bases`, `.slate-base`, `saveBase`) are unchanged. README's section is now "Lenses (Obsidian bases) and Kanban boards".
+- Tests: `test/bases-check.mjs` expects the new error text.
+
 ## 0.43.0 - Changing data without changing the page (2026-12-20)
 
 Slate Viewer 0.102.0 / Collumii 0.96.139 take it, with Metatrash 0.148.0. Tier: Core. Dave's decision of 2026-12-19: changing data (tick, drag, pick a status) is apart from changing the page (note text, forms, lens and base setup).

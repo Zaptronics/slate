@@ -172,7 +172,7 @@ assert.equal(ask('formula.twice + 1'), '7');
 assert.equal(ask('[1, 2, 3].filter(value > 1).map(value * 10).join("+")'), '20+30');
 assert.equal(ask('title.lower().replace("pump", "gate")'), 'fix gate');
 assert.equal(ask('due.format("ddd D MMM")'), 'Tue 10 Nov');
-assert.throws(() => evaluate('alert(1)', scope, {}), /not a function a base knows/);
+assert.throws(() => evaluate('alert(1)', scope, {}), /not a function a lens knows/);
 assert.throws(() => evaluate('hours ==', scope, {}), /missing/);
 
 // Writing a base back: Obsidian's shape, read again the same.

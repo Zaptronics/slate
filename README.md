@@ -1,4 +1,4 @@
-# Slate Markdown Editor Components — 0.43.0
+# Slate Markdown Editor Components — 0.43.1
 
 This project is the reusable Slate Markdown editor extracted from the current Wire integration.
 
@@ -8,7 +8,7 @@ Edit and Source are one [CodeMirror 6](https://codemirror.net/) editor: Source s
 
 ## What is included
 
-- `slate.js` — complete Slate editor/component (0.43.0), built from `src/` (don't edit it by hand).
+- `slate.js` — complete Slate editor/component (0.43.1), built from `src/` (don't edit it by hand).
 - `src/slate.js` — the editor source; `src/source-editor.js` — the CodeMirror editor behind Edit and Source; `src/live-preview.js` — Edit mode's Live Preview drawing; `src/changes.js` — the block and word comparison behind Show Changes; `src/forms.js` — form templates: fields, answer checks and fill mode's text.
 - `slate.css` — generic scoped component styling.
 - `mermaid/` — [Mermaid](https://mermaid.js.org/) for diagrams, built from `src/mermaid-entry.js`: `mermaid.js` plus a chunk per diagram type. Hosts copy the folder next to `slate.js`; it is loaded only when a document has a diagram (see **Diagrams**).
@@ -203,9 +203,9 @@ editor.setCardHost({
 
 Paths Slate gives `read`, `notices`, `acknowledge` and `submit` are the card's `source`, relative to the dashboard, so the host resolves them (and sends the dashboard's path as the query's `base` to Metatrash); `open` gets a row's file as the query answered it, relative to the space. Without a host a card says that its data shows in Slate Viewer. A `form` card shows a notice (a `.md` file with no fields) with an Acknowledge button, or a form filled in on the card and sent with `submit`; `@done` is true once the viewer has done it. Cards refresh every minute while the page is visible and when the window regains focus; `refreshCards()` asks again now. Pie, bar and line charts load `charts/charts.js` (Chart.js, about 180 KB) from next to `slate.js`, or from `chartsUrl`. Chart colours are `--slate-chart-1` to `--slate-chart-8`, which a host's stylesheet can override. A card with a mistake shows the message above its source. `test/cards-check.mjs` checks all of this in a browser.
 
-### Bases and Kanban boards (0.41.0)
+### Lenses (Obsidian bases) and Kanban boards (0.41.0)
 
-A ```` ```base ```` block in a note, a `.base` file the host draws with `renderInto`, or `![[Books.base]]` is an Obsidian base: the notes it keeps to, drawn as views. Slate reads Obsidian's own YAML and writes it back the same way, so the base still opens in Obsidian.
+A ```` ```base ```` block in a note, a `.base` file the host draws with `renderInto`, or `![[Books.base]]` is a lens, saved in Obsidian's base format: the notes it keeps to, drawn as views. Slate reads Obsidian's own YAML and writes it back the same way, so the base still opens in Obsidian.
 
 - **Rows**: the card host's `query({ source, where?, lists: true, times?, limit: 2000 })` answers the notes (Metatrash 0.144.0 adds `lists`, `size`, `modified` and `created` to each row; an older host is asked again without them). The source is the folder the filters keep to (`file.inFolder`), else the whole vault (`baseRoot`); `where` carries only tests that can't leave out a row the base would show (tags, number and date comparisons).
 - **Worked out in Slate** (`src/bases.js`, `src/base-expr.js`): filters as `and`, `or` and `not` lists, nested; formulas (`formulas:`, used as `formula.name`); sorting by several properties; `groupBy` with group headings; `limit`; summaries per column (Average, Min, Max, Sum, Range, Median, Stddev, Earliest, Latest, Checked, Unchecked, Empty, Filled, Unique, or a base's own `summaries:` over `values`); `properties:` display names. Expressions are Obsidian's: `&&`, `||`, `!`, comparisons, `+ - * / %`, `if()`, `today()`, `now()`, `date()`, `number()`, `list()`, `min()`, `max()`, `link()`; text, list, number and date methods (`contains`, `startsWith`, `lower`, `replace`, `split`, `join`, `filter(value > 1)`, `map`, `reduce`, `round`, `format("D MMM YYYY")`, `relative()`, `year`...); `file.name`, `basename`, `path`, `folder`, `ext`, `size`, `mtime`, `ctime`, `tags`, `hasTag()`, `inFolder()`, `hasProperty()`; dates plus or minus durations (`due + "1 week"`). Nothing runs as JavaScript: unknown functions are refused and a cell that can't be worked out shows ⚠ with the reason.
