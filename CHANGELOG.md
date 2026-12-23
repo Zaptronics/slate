@@ -6,6 +6,7 @@ Slate Viewer 0.110.1 takes it, with Metatrash 0.152.1. Tier: Core. Dave's decisi
 
 - **Wording** (`src/slate.js`, `src/base-view.js`, `src/bases.js`, `src/base-expr.js`): what Slate shows says "lens": the ✎ tooltip (Edit the lens), `aria-label="Lens"`, the reading and can't-save notes, the truncated-rows warning, the + New note tooltip, the Filter panel's line on the lens's own filters, and errors from unknown functions and summaries. The format is unchanged: Obsidian's `.base` YAML in `.base` files and ```` ```base ```` blocks. Code names (`bases`, `.slate-base`, `saveBase`) are unchanged. README's section is now "Lenses (Obsidian bases) and Kanban boards".
 - Tests: `test/bases-check.mjs` expects the new error text.
+- `APP_VERSION` 0.43.1 (`src/slate.js` and the built `slate.js`; it still said 0.43.0, which stops the release script); the page tests expect it.
 
 ## 0.43.0 - Changing data without changing the page (2026-12-20)
 

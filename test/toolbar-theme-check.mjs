@@ -45,7 +45,7 @@ try {
       markdown: '# Heading\n\nSome reading text that runs on for a while so the line is long enough to wrap in a wide window.\n\nA second paragraph.\n',
     });
   });
-  assert.equal(await page.evaluate(() => window.editor.version), '0.43.0');
+  assert.equal(await page.evaluate(() => window.editor.version), '0.43.1');
 
   // The switch stays in view at the right while the formatting buttons scroll under nothing.
   const before = await page.evaluate(() => {
